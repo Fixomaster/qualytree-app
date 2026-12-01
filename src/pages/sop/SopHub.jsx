@@ -12,6 +12,8 @@ import RichView from '../../components/RichView'
 import { isHtml, sanitizeHtml, RICH_CSS } from '../../lib/richText'
 import { auth } from '../../lib/auth'
 import { supabase } from '../../lib/supabaseClient'
+import SopStepsEditor from '../../components/SopStepsEditor'
+import { mergeLinkedSops, getProcessSop, saveProcessSop } from '../../lib/processSop'
 
 let _sbCidSop = null
 
@@ -90,12 +92,14 @@ export default function SopHub() {
       .eq('company_id', companyId).eq('data_type', 'localStorage_sync').eq('data_key', LS_KEY)
       .maybeSingle().then(({ data: row }) => {
         if (row?.payload != null) {
-          localStorage.setItem(LS_KEY, JSON.stringify(row.payload))
-          setSops(row.payload)
+          const merged = mergeLinkedSops(row.payload).list
+          localStorage.setItem(LS_KEY, JSON.stringify(merged))
+          setSops(merged)
         }
       })
   }, [companyId])
-  const [sops, setSops] = useState(lsRead)
+  // 제품·공정 마스터의 공정별 SOP를 연동 레코드로 함께 보여준다(원본은 공정 마스터)
+  const [sops, setSops] = useState(() => mergeLinkedSops(lsRead()).list)
   const [selectedId, setSelectedId] = useState(null)
   const [editing, setEditing] = useState(false)
   const [activeTab, setActiveTab] = useState('info')
@@ -135,10 +139,16 @@ export default function SopHub() {
   }
 
   const updateField = (field, val) => {
+    const cur = sops.find(s => s.id===selectedId)
+    if (cur && cur.processLink && (field==='title' || field==='docNumber')) {
+      // 공정 연동 SOP의 제목·문서번호는 공정 마스터에 저장 → 양쪽 동시 반영
+      const list = saveProcessSop(cur.processLink, field==='title' ? { title: val } : { no: val })
+      if (list) { setSops(list); return }
+    }
     setSops(prev => prev.map(s => s.id===selectedId ? { ...s, [field]:val, updatedAt:new Date().toISOString().slice(0,10) } : s))
   }
 
-  const deleteSop = id => { if(window.confirm('삭제하시겠습니까?')) { setSops(prev=>prev.filter(s=>s.id!==id)); if(selectedId===id){setSelectedId(null);setEditing(false)} } }
+  const deleteSop = id => { const t = sops.find(s=>s.id===id); if (t && t.processLink) { alert('제품·공정 마스터와 연동된 SOP입니다. 삭제하려면 제품·공정 마스터 › 공정에서 해당 공정의 SOP 내용을 지우세요.'); return } if(window.confirm('삭제하시겠습니까?')) { setSops(prev=>prev.filter(s=>s.id!==id)); if(selectedId===id){setSelectedId(null);setEditing(false)} } }
 
   const addApproval = () => {
     const entry = { id:Date.now(), role:'', name:'', date:'', decision:'pending', comment:'' }
@@ -243,10 +253,21 @@ ${RICH_CSS}
       )
       case 'body': return (
         <div>
+          {selected.processLink && (
+            <div className="text-xs rounded-lg px-3 py-2 mb-3" style={{ background:'#ecfdf5', color:'#065f46', border:'1px solid #a7f3d0' }}>
+              🔗 제품·공정 마스터와 연동된 SOP입니다{selected.productName ? ` (${selected.productName}` : ' ('}{selected.processName ? ` › ${selected.processName})` : ')'}. 여기서 수정하면 공정 마스터에도 바로 반영되고, 공정 마스터에서 수정해도 여기에 반영됩니다.
+            </div>
+          )}
+          {selected.processLink ? (
+            editing
+              ? <SopStepsEditor steps={(getProcessSop(selected.processLink)||{}).steps||[]} onChange={steps=>{ const list = saveProcessSop(selected.processLink, { steps }); if (list) setSops(list) }} />
+              : <RichView value={selected.body} className="text-sm text-gray-800 bg-gray-50 rounded-lg p-4 min-h-[12rem]" empty={<div className="text-sm bg-gray-50 rounded-lg p-4 min-h-[12rem]"><span className="text-gray-300 italic">작업 단계가 없습니다. 상단 "편집"을 눌러 입력하세요.</span></div>} />
+          ) : (<>
           <div className="text-xs text-gray-500 mb-2">절차 본문 — 각 단계, 방법, 기준을 상세히 기술하세요.</div>
           {editing
             ? <RichTextEditor value={selected.body||''} onChange={v=>updateField('body',v)} minHeight={420} placeholder={'1. 목적\n2. 적용범위\n3. 절차\n  3.1 ...  (Word·Excel·웹의 표/그림을 그대로 붙여넣을 수 있습니다)'} />
             : <RichView value={selected.body} className="text-sm text-gray-800 bg-gray-50 rounded-lg p-4 min-h-[12rem]" empty={<div className="text-sm bg-gray-50 rounded-lg p-4 min-h-[12rem]"><span className="text-gray-300 italic">본문 없음</span></div>} />}
+          </>)}
         </div>
       )
       case 'approval': return (
@@ -436,7 +457,7 @@ ${RICH_CSS}
                   onClick={()=>{setSelectedId(s.id);setEditing(false);setActiveTab('info')}}>
                   <div className="flex items-start justify-between">
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-gray-800 truncate">{s.title}</div>
+                      <div className="text-sm font-medium text-gray-800 truncate">{s.processLink && <span title="제품·공정 마스터와 연동" className="mr-1">🔗</span>}{s.title}</div>
                       <div className="text-xs text-gray-500">{s.docNumber||'—'} · {CATEGORIES.find(c=>c.value===s.category)?.label}</div>
                     </div>
                     <span className={`text-xs px-1.5 py-0.5 rounded ml-1 flex-shrink-0 ${STATUS_META[s.status]?.color}`}>{STATUS_META[s.status]?.label}</span>

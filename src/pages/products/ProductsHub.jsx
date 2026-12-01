@@ -45,6 +45,8 @@ import {
   productModels,
 } from '../../lib/productLifecycleState'
 import { extractLicenseFromPdf, extractLicenseDetailed, MARKET_LABEL } from '../../lib/licenseExtract'
+import SopStepsEditor from '../../components/SopStepsEditor'
+import { syncProcessSopsToHub } from '../../lib/processSop'
 import { STERILE_METHODS, SAL_LEVELS, BIOBURDEN_METHODS, SPEC_STATUSES } from '../../lib/sterileSpecConstants'
 import { CLEAN_CLASSES, CLEANING_METHODS, CONTAMINATION_TYPES, MONITOR_FREQS, CLEAN_STATUSES, CLEAN_APPLIES_WHEN } from '../../lib/cleanlinessSpecConstants'
 import { STORAGE_CONDITIONS, STERILITY, PACKAGING_TYPES } from '../../lib/preservationSpecConstants'
@@ -2158,7 +2160,7 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
                   <ProcessControlsEditor
                     process={p}
                     block={block}
-                    onSave={(controls, sop, keyPoints) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls, sop, keyPoints } : x))); setOpenCtl(null) }}
+                    onSave={(controls, sop, keyPoints) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls, sop, keyPoints } : x))); syncProcessSopsToHub(); setOpenCtl(null) }}
                     onCancel={() => setOpenCtl(null)}
                   />
                 )}
@@ -2244,41 +2246,13 @@ function ProcessControlsEditor({ process, block, onSave, onCancel }) {
       {tab === 'sop' && (
         <div>
           <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
-            이 공정의 SOP(표준작업절차)를 순서대로 입력합니다. 단계마다 <b>작업내용</b>과 <b>사용 치공구</b>를 적고, 마지막 칸(비고)에서 <b>Enter</b>를 누르면 다음 단계 입력칸이 바로 열립니다.
+            이 공정의 SOP(표준작업절차)를 순서대로 입력합니다. <b>작업표준서(SOP) 메뉴와 연동</b>되어 어느 쪽에서 수정해도 함께 바뀝니다. 단계마다 <b>작업내용</b>과 <b>사용 치공구</b>를 적고, 마지막 칸(비고)에서 <b>Enter</b>를 누르면 다음 단계 입력칸이 바로 열립니다.
           </div>
           <div className="grid md:grid-cols-[200px_1fr] gap-2 mb-3">
             <div><div style={lab}>SOP 번호</div><input className={inp} value={sopNo} onChange={(e) => setSopNo(e.target.value)} placeholder="예: SOP-RCV-002" /></div>
             <div><div style={lab}>SOP 명칭</div><input className={inp} value={sopTitle} onChange={(e) => setSopTitle(e.target.value)} placeholder="예: 원자재 입고검사 작업 표준" /></div>
           </div>
-          {steps.length === 0 && <div className="text-[12px] py-3 text-center" style={{ color: 'var(--ink-faint)' }}>입력된 작업 단계가 없습니다. 아래 "+ 단계 추가"로 시작하세요.</div>}
-          <div className="space-y-2">
-            {steps.map((x, i) => (
-              <div key={x.id} className="rounded-lg p-2.5 flex gap-2 items-start" style={{ background: 'var(--bg-soft)' }}>
-                <span className="font-mono text-[12px] w-7 text-center pt-6" style={{ color: 'var(--rust)' }}>{i + 1}</span>
-                <div className="flex-1 grid md:grid-cols-[2fr_1.2fr_1fr] gap-2">
-                  <div><div style={lab}>작업내용</div><textarea rows={2} data-step={`${x.id}-work`} className={inp} value={x.work} onChange={(e) => setStep(x.id, 'work', e.target.value)} placeholder="예: 납품서와 발주서의 품명·수량을 대조한다" /></div>
-                  <div><div style={lab}>사용 치공구</div><textarea rows={2} data-step={`${x.id}-tooling`} className={inp} value={x.tooling} onChange={(e) => setStep(x.id, 'tooling', e.target.value)} placeholder="예: 버니어캘리퍼스, 검사 지그 J-01" /></div>
-                  <div><div style={lab}>비고·주의사항 (Enter = 다음 단계)</div><input data-step={`${x.id}-note`} className={inp} value={x.note} onChange={(e) => setStep(x.id, 'note', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addStepAfter(i) } }} placeholder="예: 장갑 착용" /></div>
-                </div>
-                <div className="flex flex-col gap-1 pt-4">
-                  <button onClick={() => moveStep(i, -1)} disabled={i === 0} className="px-1.5 rounded text-[11px] disabled:opacity-30" style={{ border: '1px solid var(--line)', background: '#fff' }}>▲</button>
-                  <button onClick={() => moveStep(i, 1)} disabled={i === steps.length - 1} className="px-1.5 rounded text-[11px] disabled:opacity-30" style={{ border: '1px solid var(--line)', background: '#fff' }}>▼</button>
-                  <button onClick={() => setSteps((ss) => ss.filter((y) => y.id !== x.id))} className="px-1.5 rounded text-[11px]" style={{ color: 'var(--rust)', border: '1px solid var(--line)', background: '#fff' }}>삭제</button>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2 mt-3 flex-wrap">
-            <button onClick={() => { const ns = mkStep(); setSteps((ss) => [...ss, ns]); focusStep(ns.id, 'work') }} className="btn-ghost text-[12px]">+ 단계 추가</button>
-            <button onClick={() => setBulkOpen((v) => !v)} className="btn-ghost text-[12px]">📋 여러 단계 한 번에 붙여넣기</button>
-          </div>
-          {bulkOpen && (
-            <div className="mt-2">
-              <div className="text-[11.5px] mb-1" style={{ color: 'var(--ink-soft)' }}>한 줄에 한 단계씩 붙여넣으세요. "작업내용 | 사용 치공구 | 비고" 순서로 | (세로선) 또는 탭으로 구분하면 칸이 나뉘어 입력됩니다. 앞의 번호(1. 2) 등)는 자동으로 지워집니다.</div>
-              <textarea rows={6} value={bulk} onChange={(e) => setBulk(e.target.value)} className="input-base text-[12.5px] w-full" style={{ fontFamily: 'monospace' }} placeholder={'1. 납품서와 발주서 대조 | 없음 | 수량·품명\n2. 외관 육안 검사 | 확대경 | 장갑 착용\n3. 외경 측정 | 마이크로미터, 검사 지그 J-01'} />
-              <button onClick={applyBulk} className="btn-primary text-[12px] mt-2">단계로 변환</button>
-            </div>
-          )}
+          <SopStepsEditor steps={steps} onChange={setSteps} />
         </div>
       )}
 
