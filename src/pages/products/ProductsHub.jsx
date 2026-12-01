@@ -43,7 +43,7 @@ import {
   licensedProgressOf,
   productModels,
 } from '../../lib/productLifecycleState'
-import { extractLicenseFromPdf, MARKET_LABEL } from '../../lib/licenseExtract'
+import { extractLicenseFromPdf, extractLicenseDetailed, MARKET_LABEL } from '../../lib/licenseExtract'
 import { STERILE_METHODS, SAL_LEVELS, BIOBURDEN_METHODS, SPEC_STATUSES } from '../../lib/sterileSpecConstants'
 import { CLEAN_CLASSES, CLEANING_METHODS, CONTAMINATION_TYPES, MONITOR_FREQS, CLEAN_STATUSES, CLEAN_APPLIES_WHEN } from '../../lib/cleanlinessSpecConstants'
 import { STORAGE_CONDITIONS, STERILITY, PACKAGING_TYPES } from '../../lib/preservationSpecConstants'
@@ -550,9 +550,12 @@ function ModelListPanel({ product, onAction }) {
     if (!file) return
     setPdfBusy(true); setPdfNote(''); setPdfRows(null); setPdfFile(file.name)
     try {
-      const r = await extractLicenseFromPdf(file)
-      if (!r || !r.models || !r.models.length) {
-        setPdfNote('PDF에서 모델을 찾지 못했습니다. 스캔 이미지 PDF이거나 모델 표가 없는 문서일 수 있습니다 — 아래에서 직접 추가해 주세요.')
+      const res = await extractLicenseDetailed(file)
+      const r = res.ok ? res.data : null
+      if (!res.ok) {
+        setPdfNote('PDF를 분석하지 못했습니다 — ' + (res.reason || '알 수 없는 오류') + ' 아래에서 직접 추가해 주세요.')
+      } else if (!r.models || !r.models.length) {
+        setPdfNote('PDF는 읽었지만 모델 목록을 찾지 못했습니다. 모델 표가 있는 페이지(별표·별첨)가 포함된 PDF인지 확인해 주세요.')
       } else {
         const have = new Set(productModels.getForProduct(key).map((m) => (m.code || '').trim().toLowerCase()))
         const rows = r.models.map((m, i) => ({
@@ -560,7 +563,7 @@ function ModelListPanel({ product, onAction }) {
           dup: have.has(String(m.code || m.name || '').trim().toLowerCase()),
         })).map((x) => ({ ...x, pick: !x.dup && !!x.code }))
         setPdfRows(rows)
-        setPdfNote(`AI가 ${rows.length}개 모델을 찾았습니다. 내용을 확인·수정한 뒤 "선택 항목 등록"을 누르세요.`)
+        setPdfNote(`AI가 ${rows.length}개 모델을 찾았습니다${res.via === 'image' ? ' (스캔 이미지로 분석)' : ''}. 내용을 확인·수정한 뒤 "선택 항목 등록"을 누르세요.`)
       }
     } finally { setPdfBusy(false) }
   }

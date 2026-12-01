@@ -28,8 +28,10 @@ export default async function handler(req, res) {
   if (typeof body === 'string') { try { body = JSON.parse(body) } catch { body = {} } }
   if (!body || typeof body !== 'object') body = {}
   const text = (body.text || '').toString().trim().slice(0, MAX_TEXT_CHARS)
+  // 스캔본(글자 없는 PDF)은 PDF 원본(base64)을 보내면 AI가 이미지로 직접 읽는다
+  const pdf = typeof body.pdf === 'string' ? body.pdf.replace(/^data:application\/pdf;base64,/, '') : ''
 
-  if (!text) { res.status(400).json({ ok: false, error: 'empty', message: 'PDF에서 텍스트를 추출하지 못했습니다.' }); return }
+  if (!text && !pdf) { res.status(400).json({ ok: false, error: 'empty', message: 'PDF에서 텍스트를 추출하지 못했습니다.' }); return }
 
   const system =
     'You are a Korean medical device regulatory assistant. 아래는 식약처(MFDS) 의료기기 제조/수입 허가증(신고증) PDF에서 추출한 원문 텍스트다. ' +
@@ -57,7 +59,15 @@ export default async function handler(req, res) {
         model: MODEL,
         max_tokens: 8000,
         system,
-        messages: [{ role: 'user', content: text }],
+        messages: [{
+          role: 'user',
+          content: pdf
+            ? [
+                { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: pdf } },
+                { type: 'text', text: '위 PDF(허가증/모델 목록)에서 지정된 JSON 형식으로 정보를 추출하라.' },
+              ]
+            : text,
+        }],
       }),
     })
     const j = await r.json()
