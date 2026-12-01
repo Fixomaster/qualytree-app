@@ -8,6 +8,7 @@ import {
   Edit3,
   Plus,
   Trash2,
+  Pencil,
   ChevronRight,
   ChevronLeft,
   Search,
@@ -575,6 +576,29 @@ function ModelListPanel({ product, onAction }) {
   const [pdfRows, setPdfRows] = useState(null) // [{id, code, name, market, pick}]
   const [pdfFile, setPdfFile] = useState('')
   // 붙여넣기 등록 — PDF 표를 복사해 한 번에 붙여넣기 (AI 불필요)
+  // 수정·검색·일괄 구분 지정
+  const [editId, setEditId] = useState(null)
+  const [edit, setEdit] = useState({ code: '', spec: '', market: '' })
+  const [filter, setFilter] = useState('')
+  const startEdit = (m) => { setEditId(m.id); setEdit({ code: m.code || '', spec: m.spec || '', market: m.market || '' }) }
+  const saveEdit = () => {
+    if (!edit.code.trim()) { alert('모델코드는 필수입니다.'); return }
+    const dupe = productModels.getForProduct(key).some((m) => m.id !== editId && (m.code || '').trim().toLowerCase() === edit.code.trim().toLowerCase())
+    if (dupe && !window.confirm('같은 모델코드가 이미 있습니다. 그래도 저장할까요?')) return
+    productModels.update(editId, { code: edit.code.trim(), spec: edit.spec.trim(), market: edit.market || '' })
+    setEditId(null); refresh(); onAction('모델 정보가 수정되었습니다.')
+  }
+  const visible = models.filter((m) => {
+    const q = filter.trim().toLowerCase()
+    return !q || (m.code || '').toLowerCase().includes(q) || (m.spec || '').toLowerCase().includes(q)
+  })
+  const bulkMarket = (val) => {
+    if (!val) return
+    const label = val === 'none' ? '구분 없음' : MARKET_LABEL[val]
+    if (!window.confirm(`현재 표시된 ${visible.length}개 모델의 구분을 "${label}"(으)로 일괄 변경할까요?`)) return
+    visible.forEach((m) => productModels.update(m.id, { market: val === 'none' ? '' : val }))
+    refresh(); onAction(`${visible.length}개 모델의 구분을 변경했습니다.`)
+  }
   const [pasteOpen, setPasteOpen] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [pasteMarket, setPasteMarket] = useState('')
@@ -722,21 +746,52 @@ function ModelListPanel({ product, onAction }) {
       {models.length === 0 ? (
         <div className="text-center py-8 text-[12.5px]" style={{ color: 'var(--ink-faint)' }}>등록된 모델이 없습니다.</div>
       ) : (
-        <div className="space-y-1.5">
-          {models.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg-soft)' }}>
-              <span className="font-mono text-[12.5px] font-medium shrink-0" style={{ color: 'var(--moss)' }}>{m.code}</span>
-              <span className="text-[12.5px] flex-1 min-w-0 truncate" style={{ color: 'var(--ink-mute)' }}>{m.spec}</span>
-              {m.market && <span className="shrink-0 text-[10.5px] px-2 py-0.5 rounded-full" style={{ background: m.market === 'export' ? '#e3edf9' : m.market === 'domestic' ? '#e6f4ea' : '#fff3e0', color: 'var(--ink)' }}>{MARKET_LABEL[m.market]}</span>}
-              {m.source === 'pdf' && <span className="shrink-0 text-[10px]" style={{ color: 'var(--ink-faint)' }} title={m.sourceFile || ''}>PDF</span>}
-              {canEdit && (
-                <button onClick={() => del(m.id)} className="shrink-0" style={{ color: 'var(--ink-faint)' }}>
-                  <Trash2 size={13} />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
+        <>
+          <div className="flex items-center gap-2 mb-2 flex-wrap">
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="모델코드·규격 검색" className="input-base text-[12.5px]" style={{ width: 220 }} />
+            <span className="text-[11.5px]" style={{ color: 'var(--ink-faint)' }}>{filter ? `${visible.length}개 표시 / 전체 ${models.length}개` : `전체 ${models.length}개`}</span>
+            {canEdit && visible.length > 0 && (
+              <select value="" onChange={(e) => bulkMarket(e.target.value)} className="input-base text-[12px]" style={{ width: 200, marginLeft: 'auto' }}>
+                <option value="">표시된 모델 일괄 구분 지정…</option>
+                <option value="domestic">내수용으로</option>
+                <option value="export">수출용으로</option>
+                <option value="both">내수·수출로</option>
+                <option value="none">구분 없음으로</option>
+              </select>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            {visible.map((m) => (
+              editId === m.id ? (
+                <div key={m.id} className="flex items-center gap-2 px-3 py-2 rounded-lg flex-wrap" style={{ background: 'var(--leaf-soft)', border: '1px solid var(--leaf)' }}>
+                  <input value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} className="input-base text-[12.5px]" style={{ width: 190 }} placeholder="모델코드" autoFocus />
+                  <input value={edit.spec} onChange={(e) => setEdit({ ...edit, spec: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveEdit()} className="input-base text-[12.5px] flex-1" style={{ minWidth: 160 }} placeholder="규격/설명" />
+                  <select value={edit.market} onChange={(e) => setEdit({ ...edit, market: e.target.value })} className="input-base text-[12.5px]" style={{ width: 120 }}>
+                    <option value="">구분 없음</option>
+                    <option value="domestic">내수용</option>
+                    <option value="export">수출용</option>
+                    <option value="both">내수·수출</option>
+                  </select>
+                  <button onClick={saveEdit} className="btn-primary text-[12px]">저장</button>
+                  <button onClick={() => setEditId(null)} className="text-[12px] px-3 py-1.5 rounded-lg" style={{ border: '1px solid var(--line)', background: '#fff' }}>취소</button>
+                </div>
+              ) : (
+                <div key={m.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg-soft)' }}>
+                  <span className="font-mono text-[12.5px] font-medium shrink-0" style={{ color: 'var(--moss)' }}>{m.code}</span>
+                  <span className="text-[12.5px] flex-1 min-w-0 truncate" style={{ color: 'var(--ink-mute)' }}>{m.spec}</span>
+                  {m.market && <span className="shrink-0 text-[10.5px] px-2 py-0.5 rounded-full" style={{ background: m.market === 'export' ? '#e3edf9' : m.market === 'domestic' ? '#e6f4ea' : '#fff3e0', color: 'var(--ink)' }}>{MARKET_LABEL[m.market]}</span>}
+                  {(m.source === 'pdf' || m.source === 'paste') && <span className="shrink-0 text-[10px]" style={{ color: 'var(--ink-faint)' }} title={m.sourceFile || ''}>{m.source === 'pdf' ? 'PDF' : '붙여넣기'}</span>}
+                  {canEdit && (
+                    <>
+                      <button onClick={() => startEdit(m)} className="shrink-0" style={{ color: 'var(--moss)' }} title="수정"><Pencil size={13} /></button>
+                      <button onClick={() => del(m.id)} className="shrink-0" style={{ color: 'var(--ink-faint)' }} title="삭제"><Trash2 size={13} /></button>
+                    </>
+                  )}
+                </div>
+              )
+            ))}
+          </div>
+        </>
       )}
       <ComplianceFooter regs={['ISO 13485 §7.5.8 (식별)', '21 CFR 820.60']} />
     </div>
