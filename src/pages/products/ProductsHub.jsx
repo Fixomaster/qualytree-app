@@ -2010,6 +2010,7 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
     return getProductProcesses(ob, productKey).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
   })
   const [picking, setPicking] = useState(false)
+  const [openCtl, setOpenCtl] = useState(null)
   const [q, setQ] = useState('')
   useEffect(() => { _sbCidPr = companyId || null }, [companyId])
   useEffect(() => {
@@ -2138,19 +2139,86 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
             const block = findBlock(p.blockId)
             const cat = block && PROCESS_CATEGORIES.find((c) => c.id === block.category)
             return (
-              <div key={p.id || idx} className="card-base p-3 flex items-center gap-3">
+              <div key={p.id || idx} className="card-base p-3">
+              <div className="flex items-center gap-3">
                 <span className="font-mono text-[12px] w-6 text-center" style={{ color: 'var(--rust)' }}>{idx + 1}</span>
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] truncate" style={{ color: 'var(--ink)' }}>{p.customName || block?.name || p.blockId}{p.customName && block ? ' · ' + block.name : ''}</div>
                   {cat && <div className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>{cat.name}{block?.standards?.length ? ' · ' + block.standards.join(', ') : ''}</div>}
                 </div>
+                <button onClick={() => setOpenCtl(openCtl === p.id ? null : p.id)} className="px-2 py-1 rounded-md text-[12px]" style={{ color: 'var(--moss)', border: '1px solid var(--moss)', background: openCtl === p.id ? 'var(--leaf-soft)' : '#fff', fontWeight: 600 }}>
+                  공정관리 항목{(p.controls || []).length ? ` (${p.controls.length})` : ''}
+                </button>
                 <button onClick={() => move(idx, -1)} disabled={idx === 0} className="px-2 py-1 rounded-md text-[13px] disabled:opacity-30" style={{ border: '1px solid var(--line)' }}>▲</button>
                 <button onClick={() => move(idx, 1)} disabled={idx === list.length - 1} className="px-2 py-1 rounded-md text-[13px] disabled:opacity-30" style={{ border: '1px solid var(--line)' }}>▼</button>
                 <button onClick={() => del(p.id)} className="px-2 py-1 rounded-md text-[12px]" style={{ color: 'var(--rust)', border: '1px solid var(--line)' }}>삭제</button>
               </div>
+                {openCtl === p.id && (
+                  <ProcessControlsEditor
+                    process={p}
+                    block={block}
+                    onSave={(controls) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls } : x))); setOpenCtl(null) }}
+                    onCancel={() => setOpenCtl(null)}
+                  />
+                )}
+              </div>
             )
           })
         )}
+      </div>
+    </div>
+  )
+}
+
+/* ================================================================
+   공정관리 항목 편집 — 공정별 관리기준·검사방법·사용계측기·기록시트·주기
+   ================================================================ */
+function ProcessControlsEditor({ process, block, onSave, onCancel }) {
+  const mk = (o = {}) => ({ id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6), item: '', criteria: '', method: '', instrument: '', sheet: '', freq: '', ...o })
+  const [rows, setRows] = useState(() => (process.controls || []).map((c) => ({ ...mk(), ...c })))
+  const instruments = useMemo(() => {
+    try { const l = JSON.parse(localStorage.getItem('qms_eqp_instruments') || '[]'); return Array.isArray(l) ? l.map((x) => x.name).filter(Boolean) : [] } catch { return [] }
+  }, [])
+  const set = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)))
+  const loadFromBlock = () => {
+    const names = (block && block.inspections) || []
+    if (!names.length) { alert('이 공정에는 기본 검사항목이 없습니다. "+ 항목 추가"로 직접 입력하세요.'); return }
+    const have = new Set(rows.map((r) => r.item))
+    setRows((rs) => [...rs, ...names.filter((n) => !have.has(n)).map((n) => mk({ item: n }))])
+  }
+  const lab = { fontSize: 10.5, color: 'var(--ink-faint)', marginBottom: 2 }
+  const inp = 'input-base text-[12.5px] w-full'
+  return (
+    <div className="mt-3 pt-3" style={{ borderTop: '1px dashed var(--line)' }}>
+      <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
+        이 공정의 관리 항목을 입력합니다. 관리기준(규격·허용치), 검사방법, 사용 계측기(장비·계측기 관리에 등록된 이름 선택 가능), 기록시트(양식명·번호), 검사 주기를 적습니다.
+      </div>
+      <datalist id={'instr-' + process.id}>{instruments.map((n) => <option key={n} value={n} />)}</datalist>
+      {rows.length === 0 && <div className="text-[12px] py-3 text-center" style={{ color: 'var(--ink-faint)' }}>등록된 관리 항목이 없습니다.</div>}
+      <div className="space-y-2">
+        {rows.map((r, i) => (
+          <div key={r.id} className="rounded-lg p-2.5" style={{ background: 'var(--bg-soft)' }}>
+            <div className="grid md:grid-cols-[1.2fr_1.2fr_1.2fr_auto] gap-2">
+              <div><div style={lab}>관리 항목</div><input className={inp} value={r.item} onChange={(e) => set(r.id, 'item', e.target.value)} placeholder="예: 외경 치수" /></div>
+              <div><div style={lab}>관리기준 (규격·허용치)</div><input className={inp} value={r.criteria} onChange={(e) => set(r.id, 'criteria', e.target.value)} placeholder="예: Ø3.5 ±0.05mm" /></div>
+              <div><div style={lab}>검사 주기·시료수</div><input className={inp} value={r.freq} onChange={(e) => set(r.id, 'freq', e.target.value)} placeholder="예: 로트당 5개 / 전수" /></div>
+              <div className="flex items-end"><button onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))} className="px-2 py-1.5 rounded-md text-[12px]" style={{ color: 'var(--rust)', border: '1px solid var(--line)', background: '#fff' }}>삭제</button></div>
+            </div>
+            <div className="grid md:grid-cols-3 gap-2 mt-2">
+              <div><div style={lab}>검사방법</div><input className={inp} value={r.method} onChange={(e) => set(r.id, 'method', e.target.value)} placeholder="예: 마이크로미터 3점 측정 후 평균" /></div>
+              <div><div style={lab}>사용 계측기</div><input className={inp} list={'instr-' + process.id} value={r.instrument} onChange={(e) => set(r.id, 'instrument', e.target.value)} placeholder="예: 마이크로미터 0-25mm" /></div>
+              <div><div style={lab}>기록시트 (양식명·번호)</div><input className={inp} value={r.sheet} onChange={(e) => set(r.id, 'sheet', e.target.value)} placeholder="예: QR-QC-005 입고검사 기록서" /></div>
+            </div>
+            <div className="text-[10px] mt-1" style={{ color: 'var(--ink-faint)' }}>#{i + 1}</div>
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-2 mt-3 flex-wrap">
+        <button onClick={() => setRows((rs) => [...rs, mk()])} className="btn-ghost text-[12px]">+ 항목 추가</button>
+        <button onClick={loadFromBlock} className="btn-ghost text-[12px]">공정 기본 검사항목 불러오기</button>
+        <span className="flex-1" />
+        <button onClick={onCancel} className="text-[12px] px-3 py-1.5 rounded-lg" style={{ border: '1px solid var(--line)', background: '#fff' }}>취소</button>
+        <button onClick={() => onSave(rows.filter((r) => r.item.trim() || r.criteria.trim() || r.method.trim() || r.instrument.trim() || r.sheet.trim()))} className="btn-primary text-[12px]">저장</button>
       </div>
     </div>
   )
