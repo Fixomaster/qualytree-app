@@ -2115,8 +2115,9 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
                 <option value="">분류 선택 안 함</option>
                 {PROCESS_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              <button onClick={addCustomBlock} disabled={!q.trim()} className="btn-primary text-[12px] disabled:opacity-40" style={{ padding: '5px 10px' }}>
-                + '{q.trim() || '…'}' 목록에 없는 공정으로 추가
+              <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addCustomBlock()} placeholder="목록에 없는 공정 이름 직접 입력 (예: 입고 검사)" className="input-base text-[12.5px]" style={{ flex: '1 1 240px', minWidth: 200, padding: '5px 8px' }} />
+              <button onClick={addCustomBlock} disabled={!q.trim()} className="btn-primary text-[12px] disabled:opacity-40" style={{ padding: '5px 12px' }}>
+                + 이 이름으로 공정 추가
               </button>
             </div>
           </div>
