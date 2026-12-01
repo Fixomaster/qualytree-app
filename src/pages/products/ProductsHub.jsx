@@ -43,7 +43,7 @@ import {
   licensedProgressOf,
   productModels,
 } from '../../lib/productLifecycleState'
-import { extractLicenseFromPdf } from '../../lib/licenseExtract'
+import { extractLicenseFromPdf, MARKET_LABEL } from '../../lib/licenseExtract'
 import { STERILE_METHODS, SAL_LEVELS, BIOBURDEN_METHODS, SPEC_STATUSES } from '../../lib/sterileSpecConstants'
 import { CLEAN_CLASSES, CLEANING_METHODS, CONTAMINATION_TYPES, MONITOR_FREQS, CLEAN_STATUSES, CLEAN_APPLIES_WHEN } from '../../lib/cleanlinessSpecConstants'
 import { STORAGE_CONDITIONS, STERILITY, PACKAGING_TYPES } from '../../lib/preservationSpecConstants'
@@ -537,13 +537,47 @@ function ModelListPanel({ product, onAction }) {
   const [models, setModels] = useState(() => productModels.getForProduct(key))
   const [code, setCode] = useState('')
   const [spec, setSpec] = useState('')
+  const [market, setMarket] = useState('')
+  // PDF 자동 등록 — 허가증/모델 목록 PDF를 읽어 모델코드·규격·내수/수출 구분을 추출, 검토 후 등록
+  const [pdfBusy, setPdfBusy] = useState(false)
+  const [pdfNote, setPdfNote] = useState('')
+  const [pdfRows, setPdfRows] = useState(null) // [{id, code, name, market, pick}]
+  const [pdfFile, setPdfFile] = useState('')
 
   const refresh = () => setModels(productModels.getForProduct(key))
 
+  const onPdf = async (file) => {
+    if (!file) return
+    setPdfBusy(true); setPdfNote(''); setPdfRows(null); setPdfFile(file.name)
+    try {
+      const r = await extractLicenseFromPdf(file)
+      if (!r || !r.models || !r.models.length) {
+        setPdfNote('PDF에서 모델을 찾지 못했습니다. 스캔 이미지 PDF이거나 모델 표가 없는 문서일 수 있습니다 — 아래에서 직접 추가해 주세요.')
+      } else {
+        const have = new Set(productModels.getForProduct(key).map((m) => (m.code || '').trim().toLowerCase()))
+        const rows = r.models.map((m, i) => ({
+          id: 'p' + i, code: m.code || m.name || '', name: m.code ? (m.name || '') : '', market: m.market || '',
+          dup: have.has(String(m.code || m.name || '').trim().toLowerCase()),
+        })).map((x) => ({ ...x, pick: !x.dup && !!x.code }))
+        setPdfRows(rows)
+        setPdfNote(`AI가 ${rows.length}개 모델을 찾았습니다. 내용을 확인·수정한 뒤 "선택 항목 등록"을 누르세요.`)
+      }
+    } finally { setPdfBusy(false) }
+  }
+  const patchRow = (id, p) => setPdfRows((rows) => rows.map((x) => (x.id === id ? { ...x, ...p } : x)))
+  const commitRows = () => {
+    const picked = (pdfRows || []).filter((x) => x.pick && x.code.trim())
+    if (!picked.length) { alert('등록할 모델을 선택하세요.'); return }
+    picked.forEach((x) => productModels.add(key, { code: x.code.trim(), spec: x.name.trim(), ...(x.market ? { market: x.market } : {}), source: 'pdf', sourceFile: pdfFile }))
+    setPdfRows(null); setPdfNote('')
+    refresh()
+    onAction(`PDF에서 ${picked.length}개 모델이 등록되었습니다.`)
+  }
+
   const add = () => {
     if (!code.trim()) { alert('모델코드는 필수입니다.'); return }
-    productModels.add(key, { code: code.trim(), spec: spec.trim() })
-    setCode(''); setSpec('')
+    productModels.add(key, { code: code.trim(), spec: spec.trim(), ...(market ? { market } : {}) })
+    setCode(''); setSpec(''); setMarket('')
     refresh()
     onAction('모델이 추가되었습니다.')
   }
@@ -567,9 +601,52 @@ function ModelListPanel({ product, onAction }) {
       </div>
 
       {canEdit && (
-        <div className="grid md:grid-cols-[1fr_2fr_auto] gap-2 pb-3 mb-3" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="mb-3 p-3 rounded-lg" style={{ background: 'var(--leaf-soft)', border: '1px dashed var(--leaf)' }}>
+          <div className="flex items-center gap-3 flex-wrap">
+            <input id="model-pdf-input" type="file" accept="application/pdf" className="hidden" onChange={(e) => { onPdf(e.target.files && e.target.files[0]); e.target.value = '' }} />
+            <label htmlFor="model-pdf-input" className="btn-primary text-[12.5px] cursor-pointer inline-flex items-center gap-1.5" style={{ opacity: pdfBusy ? 0.6 : 1, pointerEvents: pdfBusy ? 'none' : 'auto' }}>
+              <Upload size={13} /> {pdfBusy ? 'PDF 분석 중…' : 'PDF로 모델 자동 등록'}
+            </label>
+            <span className="text-[11.5px]" style={{ color: 'var(--ink-soft)' }}>허가증·모델 목록 PDF를 올리면 모델명·규격·내수용/수출용을 읽어 옵니다. (글자가 있는 PDF만 가능)</span>
+          </div>
+          {pdfNote && <div className="text-[12px] mt-2" style={{ color: 'var(--ink)' }}>{pdfNote}</div>}
+          {pdfRows && pdfRows.length > 0 && (
+            <div className="mt-2">
+              <div className="space-y-1 max-h-72 overflow-auto">
+                {pdfRows.map((x) => (
+                  <div key={x.id} className="flex items-center gap-2 px-2 py-1.5 rounded" style={{ background: '#fff', opacity: x.dup ? 0.6 : 1 }}>
+                    <input type="checkbox" checked={x.pick} onChange={(e) => patchRow(x.id, { pick: e.target.checked })} />
+                    <input value={x.code} onChange={(e) => patchRow(x.id, { code: e.target.value })} className="input-base text-[12.5px]" style={{ width: 170 }} />
+                    <input value={x.name} onChange={(e) => patchRow(x.id, { name: e.target.value })} className="input-base text-[12.5px] flex-1" placeholder="규격/설명" />
+                    <select value={x.market} onChange={(e) => patchRow(x.id, { market: e.target.value })} className="input-base text-[12.5px]" style={{ width: 110 }}>
+                      <option value="">구분 없음</option>
+                      <option value="domestic">내수용</option>
+                      <option value="export">수출용</option>
+                      <option value="both">내수·수출</option>
+                    </select>
+                    {x.dup && <span className="text-[10.5px]" style={{ color: 'var(--ink-faint)' }}>이미 등록됨</span>}
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2 mt-2">
+                <button onClick={commitRows} className="btn-primary text-[12.5px]">선택 항목 등록 ({pdfRows.filter((x) => x.pick).length})</button>
+                <button onClick={() => { setPdfRows(null); setPdfNote('') }} className="text-[12.5px] px-3 py-1.5 rounded-lg" style={{ border: '1px solid var(--line)', background: '#fff' }}>취소</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {canEdit && (
+        <div className="grid md:grid-cols-[1fr_2fr_130px_auto] gap-2 pb-3 mb-3" style={{ borderBottom: '1px solid var(--line)' }}>
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="모델코드 (예: PA-SCS-3522)" className="input-base text-[13px]" />
           <input value={spec} onChange={(e) => setSpec(e.target.value)} placeholder="규격/설명 (예: SCS M3.5x22mm)" className="input-base text-[13px]" onKeyDown={(e) => e.key === 'Enter' && add()} />
+          <select value={market} onChange={(e) => setMarket(e.target.value)} className="input-base text-[13px]">
+            <option value="">내수/수출 구분</option>
+            <option value="domestic">내수용</option>
+            <option value="export">수출용</option>
+            <option value="both">내수·수출</option>
+          </select>
           <button onClick={add} className="btn-primary text-[12.5px]"><Plus size={13} /> 추가</button>
         </div>
       )}
@@ -582,6 +659,8 @@ function ModelListPanel({ product, onAction }) {
             <div key={m.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg-soft)' }}>
               <span className="font-mono text-[12.5px] font-medium shrink-0" style={{ color: 'var(--moss)' }}>{m.code}</span>
               <span className="text-[12.5px] flex-1 min-w-0 truncate" style={{ color: 'var(--ink-mute)' }}>{m.spec}</span>
+              {m.market && <span className="shrink-0 text-[10.5px] px-2 py-0.5 rounded-full" style={{ background: m.market === 'export' ? '#e3edf9' : m.market === 'domestic' ? '#e6f4ea' : '#fff3e0', color: 'var(--ink)' }}>{MARKET_LABEL[m.market]}</span>}
+              {m.source === 'pdf' && <span className="shrink-0 text-[10px]" style={{ color: 'var(--ink-faint)' }} title={m.sourceFile || ''}>PDF</span>}
               {canEdit && (
                 <button onClick={() => del(m.id)} className="shrink-0" style={{ color: 'var(--ink-faint)' }}>
                   <Trash2 size={13} />
@@ -732,7 +811,7 @@ function AddProductPanel({ onCancel, onSaved }) {
           issueDate: r.issueDate || f.issueDate,
         }))
         if (r.models && r.models.length) {
-          setDraftModels(r.models.map((m) => ({ id: mkId(), code: m.code || '', name: m.name || '' })))
+          setDraftModels(r.models.map((m) => ({ id: mkId(), code: m.code || '', name: m.name || '', market: m.market || '' })))
         }
         setExtractNote(`AI 추출 완료 · 모델 ${r.models ? r.models.length : 0}개 — 아래 내용을 검토 후 수정하세요.`)
       }
@@ -798,7 +877,7 @@ function AddProductPanel({ onCancel, onSaved }) {
       const key = productKeyOf(newProduct)
       draftModels
         .filter((m) => m.code.trim() || m.name.trim())
-        .forEach((m) => productModels.add(key, { code: m.code.trim(), spec: m.name.trim() }))
+        .forEach((m) => productModels.add(key, { code: m.code.trim(), spec: m.name.trim(), ...(m.market ? { market: m.market } : {}) }))
     }
 
     commitChange({

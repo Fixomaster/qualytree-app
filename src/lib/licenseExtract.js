@@ -64,3 +64,5 @@ export async function extractLicenseFromPdf(file) {
     return null
   }
 }
+
+export const MARKET_LABEL = { domestic: '내수용', export: '수출용', both: '내수·수출' }

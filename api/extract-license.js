@@ -11,7 +11,7 @@ import { extractJsonLoose } from '../lib/aiClient.js'
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages'
 const MODEL = process.env.EXTRACT_MODEL || process.env.CLASSIFY_MODEL || 'claude-haiku-4-5-20251001'
-const MAX_TEXT_CHARS = 12000
+const MAX_TEXT_CHARS = 30000
 
 function extractJson(text) {
   return extractJsonLoose(text, 'object')
@@ -41,10 +41,12 @@ export default async function handler(req, res) {
     '- licenseNo: 허가(신고)번호 (예: "제허 2024-00123호")\n' +
     '- issueDate: 허가일자 — YYYY-MM-DD 형식으로 변환(원문이 "2024년 3월 15일"이면 "2024-03-15"). 없으면 빈 문자열.\n' +
     '- models: 모델명/모델코드 목록 배열. 각 항목은 {"code":"모델코드 또는 규격", "name":"모델명(있으면)"}. ' +
-    '문서에 별표(별첨) 모델 목록 표가 있으면 그 안의 모든 행을 빠짐없이 포함한다. 모델 구분이 없으면 빈 배열.\n\n' +
+    '문서에 별표(별첨) 모델 목록 표가 있으면 그 안의 모든 행을 빠짐없이 포함한다. 모델 구분이 없으면 빈 배열.\n' +
+    '  각 모델의 market 필드: 문서에 내수용(국내용·국내 판매)으로 표기되면 "domestic", 수출용(해외·수출 전용)이면 "export", 내수·수출 모두면 "both", 문서에 구분이 전혀 없으면 "" 로 한다. 모델별 구분이 없고 문서 전체가 내수용/수출용이면 모든 모델에 동일하게 적용한다.\n' +
+    '  모델 객체: {"code":"","name":"","market":""}\n\n' +
     '규칙:\n' +
     '- 문서에 없는 값은 절대 추측하지 말고 빈 문자열("") 또는 빈 배열([])로 둔다.\n' +
-    '- 출력은 오직 JSON 객체 하나만: {"itemName":"","classNo":"","grade":"","licenseNo":"","issueDate":"","models":[{"code":"","name":""}]}\n' +
+    '- 출력은 오직 JSON 객체 하나만: {"itemName":"","classNo":"","grade":"","licenseNo":"","issueDate":"","models":[{"code":"","name":"","market":""}]}\n' +
     '- 다른 설명, 코드펜스, 서두 텍스트를 절대 출력하지 않는다.'
 
   try {
@@ -53,7 +55,7 @@ export default async function handler(req, res) {
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 4000,
+        max_tokens: 8000,
         system,
         messages: [{ role: 'user', content: text }],
       }),
@@ -68,7 +70,11 @@ export default async function handler(req, res) {
     const models = Array.isArray(parsed.models)
       ? parsed.models
           .filter((m) => m && (m.code || m.name))
-          .map((m) => ({ code: (m.code || '').toString().trim(), name: (m.name || '').toString().trim() }))
+          .map((m) => ({
+            code: (m.code || '').toString().trim(),
+            name: (m.name || '').toString().trim(),
+            market: ['domestic', 'export', 'both'].includes(String(m.market || '').trim()) ? String(m.market).trim() : '',
+          }))
       : []
 
     res.status(200).json({
