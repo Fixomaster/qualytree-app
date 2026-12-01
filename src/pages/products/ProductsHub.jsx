@@ -2148,7 +2148,7 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
                   {cat && <div className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>{cat.name}{block?.standards?.length ? ' · ' + block.standards.join(', ') : ''}</div>}
                 </div>
                 <button onClick={() => setOpenCtl(openCtl === p.id ? null : p.id)} className="px-2 py-1 rounded-md text-[12px]" style={{ color: 'var(--moss)', border: '1px solid var(--moss)', background: openCtl === p.id ? 'var(--leaf-soft)' : '#fff', fontWeight: 600 }}>
-                  공정관리 항목{(p.controls || []).length ? ` (${p.controls.length})` : ''}
+                  SOP·공정관리{((p.controls || []).length || (p.sop && p.sop.steps && p.sop.steps.length)) ? ` (SOP ${(p.sop && p.sop.steps && p.sop.steps.length) || 0} · 항목 ${(p.controls || []).length})` : ''}
                 </button>
                 <button onClick={() => move(idx, -1)} disabled={idx === 0} className="px-2 py-1 rounded-md text-[13px] disabled:opacity-30" style={{ border: '1px solid var(--line)' }}>▲</button>
                 <button onClick={() => move(idx, 1)} disabled={idx === list.length - 1} className="px-2 py-1 rounded-md text-[13px] disabled:opacity-30" style={{ border: '1px solid var(--line)' }}>▼</button>
@@ -2158,7 +2158,7 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
                   <ProcessControlsEditor
                     process={p}
                     block={block}
-                    onSave={(controls) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls } : x))); setOpenCtl(null) }}
+                    onSave={(controls, sop) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls, sop } : x))); setOpenCtl(null) }}
                     onCancel={() => setOpenCtl(null)}
                   />
                 )}
@@ -2175,51 +2175,138 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
    공정관리 항목 편집 — 공정별 관리기준·검사방법·사용계측기·기록시트·주기
    ================================================================ */
 function ProcessControlsEditor({ process, block, onSave, onCancel }) {
-  const mk = (o = {}) => ({ id: 'c' + Date.now() + Math.random().toString(36).slice(2, 6), item: '', criteria: '', method: '', instrument: '', sheet: '', freq: '', ...o })
+  const uid = () => 'c' + Date.now() + Math.random().toString(36).slice(2, 6)
+  const mk = (o = {}) => ({ id: uid(), item: '', criteria: '', method: '', instrument: '', sheet: '', freq: '', ...o })
+  const mkStep = (o = {}) => ({ id: uid(), work: '', tooling: '', note: '', ...o })
+  const [tab, setTab] = useState('sop') // 'sop' | 'ctl'
   const [rows, setRows] = useState(() => (process.controls || []).map((c) => ({ ...mk(), ...c })))
+  const [sopNo, setSopNo] = useState((process.sop && process.sop.no) || '')
+  const [sopTitle, setSopTitle] = useState((process.sop && process.sop.title) || ((block && block.name) ? block.name + ' 작업 표준' : ''))
+  const [steps, setSteps] = useState(() => ((process.sop && process.sop.steps) || []).map((x) => ({ ...mkStep(), ...x })))
+  const [bulk, setBulk] = useState('')
+  const [bulkOpen, setBulkOpen] = useState(false)
   const instruments = useMemo(() => {
     try { const l = JSON.parse(localStorage.getItem('qms_eqp_instruments') || '[]'); return Array.isArray(l) ? l.map((x) => x.name).filter(Boolean) : [] } catch { return [] }
   }, [])
   const set = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)))
+  const setStep = (id, k, v) => setSteps((ss) => ss.map((x) => (x.id === id ? { ...x, [k]: v } : x)))
+  const focusStep = (id, field) => setTimeout(() => { const el = document.querySelector(`[data-step="${id}-${field}"]`); if (el) el.focus() }, 30)
+  const addStepAfter = (idx) => {
+    const ns = mkStep()
+    setSteps((ss) => { const n = ss.slice(); n.splice(idx + 1, 0, ns); return n })
+    focusStep(ns.id, 'work')
+  }
+  const moveStep = (i, d) => setSteps((ss) => { const j = i + d; if (j < 0 || j >= ss.length) return ss; const n = ss.slice(); [n[i], n[j]] = [n[j], n[i]]; return n })
+  // 여러 단계 한 번에 붙여넣기 — 한 줄이 한 단계. "작업내용 | 치공구 | 비고" 또는 탭으로 구분. 맨 앞 번호(1. 2) 등)는 자동 제거
+  const applyBulk = () => {
+    const parsed = bulk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
+      const parts = l.replace(/^\s*\d{1,3}\s*[.)\-:]\s*/, '').split(/\t|\s\|\s|\|/).map((t) => t.trim())
+      return mkStep({ work: parts[0] || '', tooling: parts[1] || '', note: parts[2] || '' })
+    }).filter((x) => x.work)
+    if (!parsed.length) { alert('붙여넣은 내용에서 작업 단계를 찾지 못했습니다.'); return }
+    setSteps((ss) => [...ss, ...parsed]); setBulk(''); setBulkOpen(false)
+  }
   const loadFromBlock = () => {
     const names = (block && block.inspections) || []
     if (!names.length) { alert('이 공정에는 기본 검사항목이 없습니다. "+ 항목 추가"로 직접 입력하세요.'); return }
     const have = new Set(rows.map((r) => r.item))
     setRows((rs) => [...rs, ...names.filter((n) => !have.has(n)).map((n) => mk({ item: n }))])
   }
+  const save = () => {
+    const controls = rows.filter((r) => r.item.trim() || r.criteria.trim() || r.method.trim() || r.instrument.trim() || r.sheet.trim())
+    const cleanSteps = steps.filter((x) => x.work.trim() || x.tooling.trim() || x.note.trim())
+    const sop = (sopNo.trim() || sopTitle.trim() || cleanSteps.length) ? { no: sopNo.trim(), title: sopTitle.trim(), steps: cleanSteps } : null
+    onSave(controls, sop)
+  }
   const lab = { fontSize: 10.5, color: 'var(--ink-faint)', marginBottom: 2 }
   const inp = 'input-base text-[12.5px] w-full'
+  const tabBtn = (id, label) => (
+    <button onClick={() => setTab(id)} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ background: tab === id ? 'var(--moss)' : 'var(--bg-soft)', color: tab === id ? '#fff' : 'var(--ink-mute)', fontWeight: 600 }}>{label}</button>
+  )
   return (
     <div className="mt-3 pt-3" style={{ borderTop: '1px dashed var(--line)' }}>
-      <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
-        이 공정의 관리 항목을 입력합니다. 관리기준(규격·허용치), 검사방법, 사용 계측기(장비·계측기 관리에 등록된 이름 선택 가능), 기록시트(양식명·번호), 검사 주기를 적습니다.
+      <div className="flex gap-2 mb-3">
+        {tabBtn('sop', `SOP·작업내용 (${steps.length})`)}
+        {tabBtn('ctl', `공정관리 항목 (${rows.length})`)}
       </div>
-      <datalist id={'instr-' + process.id}>{instruments.map((n) => <option key={n} value={n} />)}</datalist>
-      {rows.length === 0 && <div className="text-[12px] py-3 text-center" style={{ color: 'var(--ink-faint)' }}>등록된 관리 항목이 없습니다.</div>}
-      <div className="space-y-2">
-        {rows.map((r, i) => (
-          <div key={r.id} className="rounded-lg p-2.5" style={{ background: 'var(--bg-soft)' }}>
-            <div className="grid md:grid-cols-[1.2fr_1.2fr_1.2fr_auto] gap-2">
-              <div><div style={lab}>관리 항목</div><input className={inp} value={r.item} onChange={(e) => set(r.id, 'item', e.target.value)} placeholder="예: 외경 치수" /></div>
-              <div><div style={lab}>관리기준 (규격·허용치)</div><input className={inp} value={r.criteria} onChange={(e) => set(r.id, 'criteria', e.target.value)} placeholder="예: Ø3.5 ±0.05mm" /></div>
-              <div><div style={lab}>검사 주기·시료수</div><input className={inp} value={r.freq} onChange={(e) => set(r.id, 'freq', e.target.value)} placeholder="예: 로트당 5개 / 전수" /></div>
-              <div className="flex items-end"><button onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))} className="px-2 py-1.5 rounded-md text-[12px]" style={{ color: 'var(--rust)', border: '1px solid var(--line)', background: '#fff' }}>삭제</button></div>
-            </div>
-            <div className="grid md:grid-cols-3 gap-2 mt-2">
-              <div><div style={lab}>검사방법</div><input className={inp} value={r.method} onChange={(e) => set(r.id, 'method', e.target.value)} placeholder="예: 마이크로미터 3점 측정 후 평균" /></div>
-              <div><div style={lab}>사용 계측기</div><input className={inp} list={'instr-' + process.id} value={r.instrument} onChange={(e) => set(r.id, 'instrument', e.target.value)} placeholder="예: 마이크로미터 0-25mm" /></div>
-              <div><div style={lab}>기록시트 (양식명·번호)</div><input className={inp} value={r.sheet} onChange={(e) => set(r.id, 'sheet', e.target.value)} placeholder="예: QR-QC-005 입고검사 기록서" /></div>
-            </div>
-            <div className="text-[10px] mt-1" style={{ color: 'var(--ink-faint)' }}>#{i + 1}</div>
+
+      {tab === 'sop' && (
+        <div>
+          <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
+            이 공정의 SOP(표준작업절차)를 순서대로 입력합니다. 단계마다 <b>작업내용</b>과 <b>사용 치공구</b>를 적고, 마지막 칸(비고)에서 <b>Enter</b>를 누르면 다음 단계 입력칸이 바로 열립니다.
           </div>
-        ))}
-      </div>
-      <div className="flex gap-2 mt-3 flex-wrap">
-        <button onClick={() => setRows((rs) => [...rs, mk()])} className="btn-ghost text-[12px]">+ 항목 추가</button>
-        <button onClick={loadFromBlock} className="btn-ghost text-[12px]">공정 기본 검사항목 불러오기</button>
+          <div className="grid md:grid-cols-[200px_1fr] gap-2 mb-3">
+            <div><div style={lab}>SOP 번호</div><input className={inp} value={sopNo} onChange={(e) => setSopNo(e.target.value)} placeholder="예: SOP-RCV-002" /></div>
+            <div><div style={lab}>SOP 명칭</div><input className={inp} value={sopTitle} onChange={(e) => setSopTitle(e.target.value)} placeholder="예: 원자재 입고검사 작업 표준" /></div>
+          </div>
+          {steps.length === 0 && <div className="text-[12px] py-3 text-center" style={{ color: 'var(--ink-faint)' }}>입력된 작업 단계가 없습니다. 아래 "+ 단계 추가"로 시작하세요.</div>}
+          <div className="space-y-2">
+            {steps.map((x, i) => (
+              <div key={x.id} className="rounded-lg p-2.5 flex gap-2 items-start" style={{ background: 'var(--bg-soft)' }}>
+                <span className="font-mono text-[12px] w-7 text-center pt-6" style={{ color: 'var(--rust)' }}>{i + 1}</span>
+                <div className="flex-1 grid md:grid-cols-[2fr_1.2fr_1fr] gap-2">
+                  <div><div style={lab}>작업내용</div><textarea rows={2} data-step={`${x.id}-work`} className={inp} value={x.work} onChange={(e) => setStep(x.id, 'work', e.target.value)} placeholder="예: 납품서와 발주서의 품명·수량을 대조한다" /></div>
+                  <div><div style={lab}>사용 치공구</div><textarea rows={2} data-step={`${x.id}-tooling`} className={inp} value={x.tooling} onChange={(e) => setStep(x.id, 'tooling', e.target.value)} placeholder="예: 버니어캘리퍼스, 검사 지그 J-01" /></div>
+                  <div><div style={lab}>비고·주의사항 (Enter = 다음 단계)</div><input data-step={`${x.id}-note`} className={inp} value={x.note} onChange={(e) => setStep(x.id, 'note', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addStepAfter(i) } }} placeholder="예: 장갑 착용" /></div>
+                </div>
+                <div className="flex flex-col gap-1 pt-4">
+                  <button onClick={() => moveStep(i, -1)} disabled={i === 0} className="px-1.5 rounded text-[11px] disabled:opacity-30" style={{ border: '1px solid var(--line)', background: '#fff' }}>▲</button>
+                  <button onClick={() => moveStep(i, 1)} disabled={i === steps.length - 1} className="px-1.5 rounded text-[11px] disabled:opacity-30" style={{ border: '1px solid var(--line)', background: '#fff' }}>▼</button>
+                  <button onClick={() => setSteps((ss) => ss.filter((y) => y.id !== x.id))} className="px-1.5 rounded text-[11px]" style={{ color: 'var(--rust)', border: '1px solid var(--line)', background: '#fff' }}>삭제</button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2 mt-3 flex-wrap">
+            <button onClick={() => { const ns = mkStep(); setSteps((ss) => [...ss, ns]); focusStep(ns.id, 'work') }} className="btn-ghost text-[12px]">+ 단계 추가</button>
+            <button onClick={() => setBulkOpen((v) => !v)} className="btn-ghost text-[12px]">📋 여러 단계 한 번에 붙여넣기</button>
+          </div>
+          {bulkOpen && (
+            <div className="mt-2">
+              <div className="text-[11.5px] mb-1" style={{ color: 'var(--ink-soft)' }}>한 줄에 한 단계씩 붙여넣으세요. "작업내용 | 사용 치공구 | 비고" 순서로 | (세로선) 또는 탭으로 구분하면 칸이 나뉘어 입력됩니다. 앞의 번호(1. 2) 등)는 자동으로 지워집니다.</div>
+              <textarea rows={6} value={bulk} onChange={(e) => setBulk(e.target.value)} className="input-base text-[12.5px] w-full" style={{ fontFamily: 'monospace' }} placeholder={'1. 납품서와 발주서 대조 | 없음 | 수량·품명\n2. 외관 육안 검사 | 확대경 | 장갑 착용\n3. 외경 측정 | 마이크로미터, 검사 지그 J-01'} />
+              <button onClick={applyBulk} className="btn-primary text-[12px] mt-2">단계로 변환</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'ctl' && (
+        <div>
+          <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
+            이 공정의 관리 항목을 입력합니다. 관리기준(규격·허용치), 검사방법, 사용 계측기(장비·계측기 관리에 등록된 이름 선택 가능), 기록시트(양식명·번호), 검사 주기를 적습니다.
+          </div>
+          <datalist id={'instr-' + process.id}>{instruments.map((n) => <option key={n} value={n} />)}</datalist>
+          {rows.length === 0 && <div className="text-[12px] py-3 text-center" style={{ color: 'var(--ink-faint)' }}>등록된 관리 항목이 없습니다.</div>}
+          <div className="space-y-2">
+            {rows.map((r, i) => (
+              <div key={r.id} className="rounded-lg p-2.5" style={{ background: 'var(--bg-soft)' }}>
+                <div className="grid md:grid-cols-[1.2fr_1.2fr_1.2fr_auto] gap-2">
+                  <div><div style={lab}>관리 항목</div><input className={inp} value={r.item} onChange={(e) => set(r.id, 'item', e.target.value)} placeholder="예: 외경 치수" /></div>
+                  <div><div style={lab}>관리기준 (규격·허용치)</div><input className={inp} value={r.criteria} onChange={(e) => set(r.id, 'criteria', e.target.value)} placeholder="예: Ø3.5 ±0.05mm" /></div>
+                  <div><div style={lab}>검사 주기·시료수</div><input className={inp} value={r.freq} onChange={(e) => set(r.id, 'freq', e.target.value)} placeholder="예: 로트당 5개 / 전수" /></div>
+                  <div className="flex items-end"><button onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))} className="px-2 py-1.5 rounded-md text-[12px]" style={{ color: 'var(--rust)', border: '1px solid var(--line)', background: '#fff' }}>삭제</button></div>
+                </div>
+                <div className="grid md:grid-cols-3 gap-2 mt-2">
+                  <div><div style={lab}>검사방법</div><input className={inp} value={r.method} onChange={(e) => set(r.id, 'method', e.target.value)} placeholder="예: 마이크로미터 3점 측정 후 평균" /></div>
+                  <div><div style={lab}>사용 계측기</div><input className={inp} list={'instr-' + process.id} value={r.instrument} onChange={(e) => set(r.id, 'instrument', e.target.value)} placeholder="예: 마이크로미터 0-25mm" /></div>
+                  <div><div style={lab}>기록시트 (양식명·번호)</div><input className={inp} value={r.sheet} onChange={(e) => set(r.id, 'sheet', e.target.value)} placeholder="예: QR-QC-005 입고검사 기록서" /></div>
+                </div>
+                <div className="text-[10px] mt-1" style={{ color: 'var(--ink-faint)' }}>#{i + 1}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2 mt-3 flex-wrap">
+            <button onClick={() => setRows((rs) => [...rs, mk()])} className="btn-ghost text-[12px]">+ 항목 추가</button>
+            <button onClick={loadFromBlock} className="btn-ghost text-[12px]">공정 기본 검사항목 불러오기</button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2 mt-4">
         <span className="flex-1" />
         <button onClick={onCancel} className="text-[12px] px-3 py-1.5 rounded-lg" style={{ border: '1px solid var(--line)', background: '#fff' }}>취소</button>
-        <button onClick={() => onSave(rows.filter((r) => r.item.trim() || r.criteria.trim() || r.method.trim() || r.instrument.trim() || r.sheet.trim()))} className="btn-primary text-[12px]">저장</button>
+        <button onClick={save} className="btn-primary text-[12px]">저장 (SOP + 관리항목)</button>
       </div>
     </div>
   )
