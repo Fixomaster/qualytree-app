@@ -531,6 +531,37 @@ function ProductCard({ product, onOpen }) {
 /* ================================================================
    모델(변형) 목록 패널
    ================================================================ */
+// 붙여넣은 모델 목록(PDF 표를 복사한 글자) → [{code, name, market}] — AI 없이 규칙으로 해석
+// 한 줄에 모델코드 하나. 맨 앞 일련번호(1~4자리 숫자)는 건너뛰고, 체크표시(✔ ✓ ☑ [v] O)가 2개면 내수·수출 모두로 본다.
+function parsePastedModels(text, defaultMarket) {
+  const CHECK = /[✔✓☑✅]|\[\s*[vVxX]\s*\]/g
+  const out = []
+  String(text || '').split(/\r?\n/).forEach((raw) => {
+    let line = raw.trim()
+    if (!line) return
+    const marks = (line.match(CHECK) || []).length
+    line = line.replace(CHECK, ' ').replace(/\[\s*\]/g, ' ')
+    const toks = line.split(/[\t,;]+|\s{2,}|\s+/).map((t) => t.trim()).filter(Boolean)
+    // 일련번호 제거
+    while (toks.length && /^\d{1,4}[.)]?$/.test(toks[0])) toks.shift()
+    if (!toks.length) return
+    // 모델코드: 숫자를 포함하고 3자 이상인 첫 토큰
+    const ci = toks.findIndex((t) => /\d/.test(t) && t.length >= 3)
+    if (ci < 0) return
+    const code = toks[ci]
+    const rest = toks.filter((_, i) => i !== ci).filter((t) => !/^(내수용?|수출용?|비고|모델명|일련번호)$/.test(t)).join(' ')
+    let market = defaultMarket || ''
+    if (marks >= 2) market = 'both'
+    else if (/내수/.test(raw) && /수출/.test(raw)) market = 'both'
+    else if (/수출/.test(raw)) market = 'export'
+    else if (/내수/.test(raw)) market = 'domestic'
+    out.push({ code, name: rest, market })
+  })
+  // 같은 코드 중복 제거
+  const seen = new Set()
+  return out.filter((m) => { const k = m.code.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true })
+}
+
 function ModelListPanel({ product, onAction }) {
   const key = productKeyOf(product)
   const canEdit = permissions.can('onb.product.edit')
@@ -543,6 +574,21 @@ function ModelListPanel({ product, onAction }) {
   const [pdfNote, setPdfNote] = useState('')
   const [pdfRows, setPdfRows] = useState(null) // [{id, code, name, market, pick}]
   const [pdfFile, setPdfFile] = useState('')
+  // 붙여넣기 등록 — PDF 표를 복사해 한 번에 붙여넣기 (AI 불필요)
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const [pasteText, setPasteText] = useState('')
+  const [pasteMarket, setPasteMarket] = useState('')
+  const convertPaste = () => {
+    const parsed = parsePastedModels(pasteText, pasteMarket)
+    if (!parsed.length) { setPdfNote('붙여넣은 내용에서 모델코드를 찾지 못했습니다. 모델코드(숫자 포함)가 한 줄에 하나씩 있어야 합니다.'); setPdfRows(null); return }
+    const have = new Set(productModels.getForProduct(key).map((m) => (m.code || '').trim().toLowerCase()))
+    const rows = parsed.map((m, i) => ({ id: 'q' + i, code: m.code, name: m.name, market: m.market, dup: have.has(m.code.toLowerCase()) }))
+      .map((x) => ({ ...x, pick: !x.dup }))
+    setPdfFile('붙여넣기')
+    setPdfRows(rows)
+    setPdfNote(`${rows.length}개 모델을 인식했습니다${rows.some((x) => x.dup) ? ` (이미 등록된 ${rows.filter((x) => x.dup).length}개는 제외 선택)` : ''}. 확인 후 "선택 항목 등록"을 누르세요.`)
+    setPasteOpen(false)
+  }
 
   const refresh = () => setModels(productModels.getForProduct(key))
 
@@ -571,7 +617,7 @@ function ModelListPanel({ product, onAction }) {
   const commitRows = () => {
     const picked = (pdfRows || []).filter((x) => x.pick && x.code.trim())
     if (!picked.length) { alert('등록할 모델을 선택하세요.'); return }
-    picked.forEach((x) => productModels.add(key, { code: x.code.trim(), spec: x.name.trim(), ...(x.market ? { market: x.market } : {}), source: 'pdf', sourceFile: pdfFile }))
+    picked.forEach((x) => productModels.add(key, { code: x.code.trim(), spec: x.name.trim(), ...(x.market ? { market: x.market } : {}), source: pdfFile === '붙여넣기' ? 'paste' : 'pdf', sourceFile: pdfFile }))
     setPdfRows(null); setPdfNote('')
     refresh()
     onAction(`PDF에서 ${picked.length}개 모델이 등록되었습니다.`)
@@ -610,8 +656,27 @@ function ModelListPanel({ product, onAction }) {
             <label htmlFor="model-pdf-input" className="btn-primary text-[12.5px] cursor-pointer inline-flex items-center gap-1.5" style={{ opacity: pdfBusy ? 0.6 : 1, pointerEvents: pdfBusy ? 'none' : 'auto' }}>
               <Upload size={13} /> {pdfBusy ? 'PDF 분석 중…' : 'PDF로 모델 자동 등록'}
             </label>
+            <button type="button" onClick={() => setPasteOpen((v) => !v)} className="text-[12.5px] px-3 py-2 rounded-lg" style={{ border: '1px solid var(--moss)', background: '#fff', color: 'var(--moss)', fontWeight: 600 }}>
+              📋 여러 개 붙여넣기
+            </button>
             <span className="text-[11.5px]" style={{ color: 'var(--ink-soft)' }}>허가증·모델 목록 PDF를 올리면 모델명·규격·내수용/수출용을 읽어 옵니다. (글자가 있는 PDF만 가능)</span>
           </div>
+          {pasteOpen && (
+            <div className="mt-2">
+              <div className="text-[11.5px] mb-1" style={{ color: 'var(--ink-soft)' }}>PDF·엑셀의 모델 표를 드래그해 복사(Ctrl+C)한 뒤 아래에 붙여넣기(Ctrl+V) 하세요. 한 줄에 모델 하나, 맨 앞 일련번호는 자동으로 건너뜁니다.</div>
+              <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} rows={8} placeholder={'예)\n1  20-005124-0008\n2  20-005124-0009\n3  20-005124-0010'} className="input-base text-[12.5px] w-full" style={{ fontFamily: 'monospace' }} />
+              <div className="flex items-center gap-2 mt-2 flex-wrap">
+                <select value={pasteMarket} onChange={(e) => setPasteMarket(e.target.value)} className="input-base text-[12.5px]" style={{ width: 170 }}>
+                  <option value="">내수/수출 구분 없음</option>
+                  <option value="domestic">전체 내수용</option>
+                  <option value="export">전체 수출용</option>
+                  <option value="both">전체 내수·수출</option>
+                </select>
+                <button type="button" onClick={convertPaste} className="btn-primary text-[12.5px]">목록으로 변환</button>
+                <span className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>체크(✔)가 2개 있는 줄은 자동으로 내수·수출로 인식합니다.</span>
+              </div>
+            </div>
+          )}
           {pdfNote && <div className="text-[12px] mt-2" style={{ color: 'var(--ink)' }}>{pdfNote}</div>}
           {pdfRows && pdfRows.length > 0 && (
             <div className="mt-2">
