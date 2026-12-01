@@ -2148,7 +2148,7 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
                   {cat && <div className="text-[11px]" style={{ color: 'var(--ink-faint)' }}>{cat.name}{block?.standards?.length ? ' · ' + block.standards.join(', ') : ''}</div>}
                 </div>
                 <button onClick={() => setOpenCtl(openCtl === p.id ? null : p.id)} className="px-2 py-1 rounded-md text-[12px]" style={{ color: 'var(--moss)', border: '1px solid var(--moss)', background: openCtl === p.id ? 'var(--leaf-soft)' : '#fff', fontWeight: 600 }}>
-                  SOP·공정관리{((p.controls || []).length || (p.sop && p.sop.steps && p.sop.steps.length)) ? ` (SOP ${(p.sop && p.sop.steps && p.sop.steps.length) || 0} · 항목 ${(p.controls || []).length})` : ''}
+                  SOP·공정관리{((p.controls || []).length || (p.sop && p.sop.steps && p.sop.steps.length) || (p.keyPoints || []).length) ? ` (SOP ${(p.sop && p.sop.steps && p.sop.steps.length) || 0} · KEY ${(p.keyPoints || []).length} · 항목 ${(p.controls || []).length})` : ''}
                 </button>
                 <button onClick={() => move(idx, -1)} disabled={idx === 0} className="px-2 py-1 rounded-md text-[13px] disabled:opacity-30" style={{ border: '1px solid var(--line)' }}>▲</button>
                 <button onClick={() => move(idx, 1)} disabled={idx === list.length - 1} className="px-2 py-1 rounded-md text-[13px] disabled:opacity-30" style={{ border: '1px solid var(--line)' }}>▼</button>
@@ -2158,7 +2158,7 @@ function ProcessPanel({ product, products, selId, setSelId, onAction }) {
                   <ProcessControlsEditor
                     process={p}
                     block={block}
-                    onSave={(controls, sop) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls, sop } : x))); setOpenCtl(null) }}
+                    onSave={(controls, sop, keyPoints) => { persist(list.map((x) => (x.id === p.id ? { ...x, controls, sop, keyPoints } : x))); setOpenCtl(null) }}
                     onCancel={() => setOpenCtl(null)}
                   />
                 )}
@@ -2185,6 +2185,15 @@ function ProcessControlsEditor({ process, block, onSave, onCancel }) {
   const [steps, setSteps] = useState(() => ((process.sop && process.sop.steps) || []).map((x) => ({ ...mkStep(), ...x })))
   const [bulk, setBulk] = useState('')
   const [bulkOpen, setBulkOpen] = useState(false)
+  // KEY POINT — 공정(가공 등)의 핵심 관리 포인트
+  const mkKp = (o = {}) => ({ id: uid(), level: 'key', point: '', reason: '', ...o })
+  const [kps, setKps] = useState(() => (process.keyPoints || []).map((x) => ({ ...mkKp(), ...x })))
+  const setKp = (id, k, v) => setKps((ks) => ks.map((x) => (x.id === id ? { ...x, [k]: v } : x)))
+  const addKpAfter = (idx) => {
+    const nk = mkKp()
+    setKps((ks) => { const n = ks.slice(); n.splice(idx + 1, 0, nk); return n })
+    setTimeout(() => { const el = document.querySelector(`[data-kp="${nk.id}"]`); if (el) el.focus() }, 30)
+  }
   const instruments = useMemo(() => {
     try { const l = JSON.parse(localStorage.getItem('qms_eqp_instruments') || '[]'); return Array.isArray(l) ? l.map((x) => x.name).filter(Boolean) : [] } catch { return [] }
   }, [])
@@ -2216,7 +2225,8 @@ function ProcessControlsEditor({ process, block, onSave, onCancel }) {
     const controls = rows.filter((r) => r.item.trim() || r.criteria.trim() || r.method.trim() || r.instrument.trim() || r.sheet.trim())
     const cleanSteps = steps.filter((x) => x.work.trim() || x.tooling.trim() || x.note.trim())
     const sop = (sopNo.trim() || sopTitle.trim() || cleanSteps.length) ? { no: sopNo.trim(), title: sopTitle.trim(), steps: cleanSteps } : null
-    onSave(controls, sop)
+    const keyPoints = kps.filter((x) => x.point.trim() || x.reason.trim())
+    onSave(controls, sop, keyPoints)
   }
   const lab = { fontSize: 10.5, color: 'var(--ink-faint)', marginBottom: 2 }
   const inp = 'input-base text-[12.5px] w-full'
@@ -2227,6 +2237,7 @@ function ProcessControlsEditor({ process, block, onSave, onCancel }) {
     <div className="mt-3 pt-3" style={{ borderTop: '1px dashed var(--line)' }}>
       <div className="flex gap-2 mb-3">
         {tabBtn('sop', `SOP·작업내용 (${steps.length})`)}
+        {tabBtn('kp', `KEY POINT (${kps.length})`)}
         {tabBtn('ctl', `공정관리 항목 (${rows.length})`)}
       </div>
 
@@ -2268,6 +2279,36 @@ function ProcessControlsEditor({ process, block, onSave, onCancel }) {
               <button onClick={applyBulk} className="btn-primary text-[12px] mt-2">단계로 변환</button>
             </div>
           )}
+        </div>
+      )}
+
+      {tab === 'kp' && (
+        <div>
+          <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
+            이 공정에서 품질에 큰 영향을 주는 <b>KEY POINT</b>(핵심 관리 포인트)를 적습니다. 예: 가공 시 절삭 조건, 치수 관리 지점, 버(burr) 제거, 작업자가 꼭 지켜야 할 사항. 구분은 "핵심"(반드시 지킴)과 "주의"(유의)로 나눕니다. 마지막 칸에서 <b>Enter</b>를 누르면 다음 포인트가 열립니다.
+          </div>
+          {kps.length === 0 && <div className="text-[12px] py-3 text-center" style={{ color: 'var(--ink-faint)' }}>입력된 KEY POINT가 없습니다. 아래 "+ KEY POINT 추가"로 시작하세요.</div>}
+          <div className="space-y-2">
+            {kps.map((x, i) => (
+              <div key={x.id} className="rounded-lg p-2.5 flex gap-2 items-start" style={{ background: x.level === 'key' ? '#fff3e0' : 'var(--bg-soft)' }}>
+                <span className="font-mono text-[12px] w-7 text-center pt-6" style={{ color: 'var(--rust)' }}>{i + 1}</span>
+                <div className="flex-1 grid md:grid-cols-[110px_2fr_2fr] gap-2">
+                  <div><div style={lab}>구분</div>
+                    <select className={inp} value={x.level} onChange={(e) => setKp(x.id, 'level', e.target.value)}>
+                      <option value="key">★ 핵심</option>
+                      <option value="caution">△ 주의</option>
+                    </select>
+                  </div>
+                  <div><div style={lab}>KEY POINT</div><textarea rows={2} data-kp={x.id} className={inp} value={x.point} onChange={(e) => setKp(x.id, 'point', e.target.value)} placeholder="예: 절삭유 농도 8~10% 유지, 교체 주기 준수" /></div>
+                  <div><div style={lab}>이유·관리방법 (Enter = 다음 포인트)</div><input className={inp} value={x.reason} onChange={(e) => setKp(x.id, 'reason', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addKpAfter(i) } }} placeholder="예: 농도 이탈 시 표면 거칠기 불량 — 시업 전 굴절계 측정" /></div>
+                </div>
+                <button onClick={() => setKps((ks) => ks.filter((y) => y.id !== x.id))} className="px-1.5 py-1 rounded text-[11px] mt-5" style={{ color: 'var(--rust)', border: '1px solid var(--line)', background: '#fff' }}>삭제</button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3">
+            <button onClick={() => { const nk = mkKp(); setKps((ks) => [...ks, nk]); setTimeout(() => { const el = document.querySelector(`[data-kp="${nk.id}"]`); if (el) el.focus() }, 30) }} className="btn-ghost text-[12px]">+ KEY POINT 추가</button>
+          </div>
         </div>
       )}
 
