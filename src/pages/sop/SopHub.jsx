@@ -13,7 +13,9 @@ import { isHtml, sanitizeHtml, RICH_CSS } from '../../lib/richText'
 import { auth } from '../../lib/auth'
 import { supabase } from '../../lib/supabaseClient'
 import SopStepsEditor from '../../components/SopStepsEditor'
-import { mergeLinkedSops, getProcessSop, saveProcessSop } from '../../lib/processSop'
+import { mergeLinkedSops, getProcessSop, saveProcessSop, stepsToBody } from '../../lib/processSop'
+import { productModels } from '../../lib/productLifecycleState'
+import { useSearchParams } from 'react-router-dom'
 
 let _sbCidSop = null
 
@@ -82,6 +84,13 @@ function Field({ label, value, onChange, editing, type='text', rows=2 }) {
   )
 }
 
+// 공정 연동 SOP의 본문은 사진까지 포함해 공정 마스터 원본에서 만든다(저장 레코드에는 글만 보관)
+const fullBodyOf = (rec) => {
+  if (!rec || !rec.processLink) return rec ? rec.body : ''
+  const p = getProcessSop(rec.processLink)
+  return (p && stepsToBody(p.steps, { images: true })) || rec.body
+}
+
 export default function SopHub() {
   const user = auth.current()
   const companyId = user?.company?.id ?? null
@@ -122,13 +131,41 @@ export default function SopHub() {
 
   const selected = sops.find(s => s.id === selectedId) || null
 
+  // 제품별 모델코드 — 모델코드로도 SOP를 찾을 수 있게 한다
+  const modelsByProduct = useMemo(() => {
+    const m = {}
+    try { productModels.getAll().forEach(x => { (m[x.productKey] = m[x.productKey] || []).push(x.code || '') }) } catch {}
+    return m
+  }, [sops])
+  const [expanded, setExpanded] = useState({})
+  const [searchParams] = useSearchParams()
+  useEffect(() => {
+    const link = searchParams.get('link')
+    if (!link) return
+    const [pk, pid] = link.split('::')
+    const rec = sops.find(r => r.processLink && r.processLink.productKey===pk && String(r.processLink.processId)===pid)
+    if (rec) { setSelectedId(rec.id); setExpanded(e=>({...e,['p:'+pk]:true})); setActiveTab('body') }
+    // eslint-disable-next-line
+  }, [])
   const filtered = useMemo(() => sops.filter(s => {
     const q = search.toLowerCase()
-    const matchQ = !q || s.title.toLowerCase().includes(q) || (s.docNumber||'').toLowerCase().includes(q)
+    const modelHit = !!q && !!s.processLink && (modelsByProduct[s.processLink.productKey]||[]).some(c => c.toLowerCase().includes(q))
+    const matchQ = !q || s.title.toLowerCase().includes(q) || (s.docNumber||'').toLowerCase().includes(q) || (s.productName||'').toLowerCase().includes(q) || (s.processName||'').toLowerCase().includes(q) || modelHit
     const matchC = filterCat==='all' || s.category===filterCat
     const matchS = filterStatus==='all' || s.status===filterStatus
     return matchQ && matchC && matchS
-  }), [sops, search, filterCat, filterStatus])
+  }), [sops, search, filterCat, filterStatus, modelsByProduct])
+
+  // 제품(모델 목록) 단위로 묶기 — 공정 연동 SOP는 제품별, 그 외는 '공통·일반 SOP'
+  const groups = useMemo(() => {
+    const map = new Map()
+    filtered.forEach(s => {
+      const key = s.processLink ? 'p:'+s.processLink.productKey : 'common'
+      if (!map.has(key)) map.set(key, { key, productKey: s.processLink ? s.processLink.productKey : null, name: s.processLink ? (s.productName || '제품') : '공통·일반 SOP', items: [] })
+      map.get(key).items.push(s)
+    })
+    return Array.from(map.values()).sort((a,b)=> (a.key==='common') - (b.key==='common'))
+  }, [filtered])
 
   const addSop = () => {
     if (!newTitle.trim()) return
@@ -218,7 +255,7 @@ ${RICH_CSS}
 <tr><th>적용범위</th><td colspan="3">${sop.scope||''}</td></tr>
 <tr><th>작성자</th><td colspan="3">${sop.responsibilities||''}</td></tr>
 </table>
-<h3>본문</h3>${isHtml(sop.body) ? '<div>'+sanitizeHtml(sop.body)+'</div>' : '<pre>'+(sop.body||'(내용 없음)')+'</pre>'}
+<h3>본문</h3>${(()=>{ const b = fullBodyOf(sop); return isHtml(b) ? '<div>'+sanitizeHtml(b)+'</div>' : '<pre>'+(b||'(내용 없음)')+'</pre>' })()}
 </body></html>`;
     const w = window.open('','_blank','width=820,height=700');
     if (!w) { alert('팝업이 차단되었습니다. 팝업 허용 후 다시 시도하세요.'); return; }
@@ -261,7 +298,7 @@ ${RICH_CSS}
           {selected.processLink ? (
             editing
               ? <SopStepsEditor steps={(getProcessSop(selected.processLink)||{}).steps||[]} onChange={steps=>{ const list = saveProcessSop(selected.processLink, { steps }); if (list) setSops(list) }} />
-              : <RichView value={selected.body} className="text-sm text-gray-800 bg-gray-50 rounded-lg p-4 min-h-[12rem]" empty={<div className="text-sm bg-gray-50 rounded-lg p-4 min-h-[12rem]"><span className="text-gray-300 italic">작업 단계가 없습니다. 상단 "편집"을 눌러 입력하세요.</span></div>} />
+              : <RichView value={fullBodyOf(selected)} className="text-sm text-gray-800 bg-gray-50 rounded-lg p-4 min-h-[12rem]" empty={<div className="text-sm bg-gray-50 rounded-lg p-4 min-h-[12rem]"><span className="text-gray-300 italic">작업 단계가 없습니다. 상단 "편집"을 눌러 입력하세요.</span></div>} />
           ) : (<>
           <div className="text-xs text-gray-500 mb-2">절차 본문 — 각 단계, 방법, 기준을 상세히 기술하세요.</div>
           {editing
@@ -449,22 +486,43 @@ ${RICH_CSS}
                 </select>
               </div>
             </div>
-            <div className="divide-y divide-gray-50 max-h-96 overflow-y-auto">
+            <div className="divide-y divide-gray-50 max-h-[70vh] overflow-y-auto">
               {filtered.length===0 && <div className="px-4 py-6 text-center text-xs text-gray-400">SOP를 등록하세요.<br/>우측 상단 + 버튼</div>}
-              {filtered.map(s=>(
-                <div key={s.id}
-                  className={`px-4 py-3 cursor-pointer hover:bg-indigo-50 transition-colors ${selectedId===s.id?'bg-indigo-50 border-l-2 border-indigo-500':''}`}
-                  onClick={()=>{setSelectedId(s.id);setEditing(false);setActiveTab('info')}}>
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-gray-800 truncate">{s.processLink && <span title="제품·공정 마스터와 연동" className="mr-1">🔗</span>}{s.title}</div>
-                      <div className="text-xs text-gray-500">{s.docNumber||'—'} · {CATEGORIES.find(c=>c.value===s.category)?.label}</div>
+              {groups.map(g => {
+                const codes = g.productKey ? (modelsByProduct[g.productKey]||[]) : []
+                const open = !!search || !!expanded[g.key] || g.items.some(x=>x.id===selectedId)
+                return (
+                  <div key={g.key}>
+                    <div className="px-3 py-2 bg-gray-50 cursor-pointer hover:bg-gray-100" onClick={()=>setExpanded(e=>({...e,[g.key]:!open}))}>
+                      <div className="flex items-center gap-1 text-xs font-semibold text-gray-700">
+                        <span>{open ? '▾' : '▸'}</span>
+                        <span className="truncate flex-1">{g.name}</span>
+                        <span className="text-gray-400 font-normal">SOP {g.items.length}</span>
+                      </div>
+                      {g.productKey && (
+                        <div className="text-[11px] text-gray-400 mt-0.5 truncate">
+                          모델 {codes.length}개{codes.length ? ` · ${codes[0]}${codes.length>1?` 외 ${codes.length-1}`:''}` : ''}
+                        </div>
+                      )}
                     </div>
-                    <span className={`text-xs px-1.5 py-0.5 rounded ml-1 flex-shrink-0 ${STATUS_META[s.status]?.color}`}>{STATUS_META[s.status]?.label}</span>
+                    {open && g.items.map(s=>(
+                      <div key={s.id}
+                      className={`px-4 py-3 cursor-pointer hover:bg-indigo-50 transition-colors ${selectedId===s.id?'bg-indigo-50 border-l-2 border-indigo-500':''}`}
+                      onClick={()=>{setSelectedId(s.id);setEditing(false);setActiveTab('info')}}>
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1 min-w-0">
+                          <div className="text-sm font-medium text-gray-800 truncate">{s.processLink && <span title="제품·공정 마스터와 연동" className="mr-1">🔗</span>}{s.title}</div>
+                          <div className="text-xs text-gray-500">{s.docNumber||'—'} · {CATEGORIES.find(c=>c.value===s.category)?.label}</div>
+                        </div>
+                        <span className={`text-xs px-1.5 py-0.5 rounded ml-1 flex-shrink-0 ${STATUS_META[s.status]?.color}`}>{STATUS_META[s.status]?.label}</span>
+                      </div>
+                      <div className="text-xs text-gray-400 mt-1">v{s.version} · {s.updatedAt}</div>
+                    </div>
+    
+                    ))}
                   </div>
-                  <div className="text-xs text-gray-400 mt-1">v{s.version} · {s.updatedAt}</div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
 

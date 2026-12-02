@@ -46,7 +46,7 @@ import {
 } from '../../lib/productLifecycleState'
 import { extractLicenseFromPdf, extractLicenseDetailed, MARKET_LABEL } from '../../lib/licenseExtract'
 import SopStepsEditor from '../../components/SopStepsEditor'
-import { syncProcessSopsToHub } from '../../lib/processSop'
+import { syncProcessSopsToHub, listProcessSops } from '../../lib/processSop'
 import { STERILE_METHODS, SAL_LEVELS, BIOBURDEN_METHODS, SPEC_STATUSES } from '../../lib/sterileSpecConstants'
 import { CLEAN_CLASSES, CLEANING_METHODS, CONTAMINATION_TYPES, MONITOR_FREQS, CLEAN_STATUSES, CLEAN_APPLIES_WHEN } from '../../lib/cleanlinessSpecConstants'
 import { STORAGE_CONDITIONS, STERILITY, PACKAGING_TYPES } from '../../lib/preservationSpecConstants'
@@ -566,6 +566,7 @@ function parsePastedModels(text, defaultMarket) {
 }
 
 function ModelListPanel({ product, onAction }) {
+  const nav = useNavigate()
   const key = productKeyOf(product)
   const canEdit = permissions.can('onb.product.edit')
   const [models, setModels] = useState(() => productModels.getForProduct(key))
@@ -795,6 +796,29 @@ function ModelListPanel({ product, onAction }) {
           </div>
         </>
       )}
+      {(() => {
+        const sopList = listProcessSops().filter((x) => x.productKey === key)
+        return (
+          <div className="mt-4 pt-3" style={{ borderTop: '1px solid var(--line)' }}>
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-mono text-[10px] tracking-[0.18em] uppercase" style={{ color: 'var(--moss)' }}>이 제품의 작업표준서(SOP) · {sopList.length}건</span>
+              <button onClick={() => nav('/sop')} className="text-[11.5px]" style={{ color: 'var(--moss)', fontWeight: 600 }}>작업표준서 메뉴에서 보기 →</button>
+            </div>
+            {sopList.length === 0 ? (
+              <div className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>공정 탭에서 공정별 SOP를 입력하면 여기에 모델 목록과 함께 표시됩니다.</div>
+            ) : (
+              <div className="space-y-1">
+                {sopList.map((x) => (
+                  <button key={x.processId} onClick={() => nav('/sop?link=' + encodeURIComponent(x.productKey + '::' + x.processId))} className="w-full text-left flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ background: 'var(--bg-soft)' }}>
+                    <span className="text-[12.5px] flex-1 min-w-0 truncate" style={{ color: 'var(--ink)' }}>🔗 {x.sop.title || (x.processName + ' 작업 표준')}</span>
+                    <span className="text-[11px] shrink-0" style={{ color: 'var(--ink-faint)' }}>{x.processName} · {(x.sop.steps || []).length}단계{(x.sop.steps || []).some((st) => (st.images || []).length) ? ' · 사진' : ''}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })()}
       <ComplianceFooter regs={['ISO 13485 §7.5.8 (식별)', '21 CFR 820.60']} />
     </div>
   )

@@ -19,11 +19,15 @@ function processName(p) {
   return p.customName || (b && b.name) || p.blockId || '공정'
 }
 
-export function stepsToBody(steps) {
-  const rows = (steps || []).filter((s) => s.work || s.tooling || s.note)
+// images:true 이면 작업 단계 사진까지 포함(화면·인쇄용). 저장 레코드에는 글만 넣어 용량 중복을 막는다.
+export function stepsToBody(steps, opt) {
+  const withImg = !!(opt && opt.images)
+  const rows = (steps || []).filter((s) => s.work || s.tooling || s.note || (withImg && (s.images || []).length))
   if (!rows.length) return ''
+  const imgs = (s) => (withImg && (s.images || []).length)
+    ? '<div style="margin-top:6px">' + s.images.map((src) => `<img src="${src}" style="max-width:260px;max-height:200px;margin:3px;border:1px solid #ccc"/>`).join('') + '</div>' : ''
   return '<table style="width:100%;border-collapse:collapse" border="1" cellpadding="6"><thead><tr><th style="width:50px">순서</th><th>작업내용</th><th style="width:25%">사용 치공구</th><th style="width:20%">비고·주의사항</th></tr></thead><tbody>' +
-    rows.map((s, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(s.work)}</td><td>${esc(s.tooling)}</td><td>${esc(s.note)}</td></tr>`).join('') +
+    rows.map((s, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(s.work)}${imgs(s)}</td><td>${esc(s.tooling)}</td><td>${esc(s.note)}</td></tr>`).join('') +
     '</tbody></table>'
 }
 
@@ -100,6 +104,6 @@ export function saveProcessSop(link, patch) {
   if (!link) return
   const ob = onboarding.load()
   const list = getProductProcesses(ob, link.productKey).map((p) => (p.id === link.processId ? { ...p, sop: { no: '', title: '', steps: [], ...(p.sop || {}), ...patch } } : p))
-  onboarding.save(setProductProcesses(ob, link.productKey, list))
+  try { onboarding.save(setProductProcesses(ob, link.productKey, list)) } catch (e) { alert('저장 공간이 부족해 저장하지 못했습니다. 사진 수를 줄이거나 크기를 줄여 주세요.'); return null }
   return syncProcessSopsToHub()
 }
