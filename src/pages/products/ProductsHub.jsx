@@ -55,7 +55,7 @@ import CustomerReqHub from '../customer-req/CustomerReqHub'
 import DesignHistoryHub from '../dhf/DesignHistoryHub'
 import DeviceFileHub from '../device-file/DeviceFileHub'
 import RiskReportPanel from '../risk/RiskReportPanel'
-import ValidationHub from '../validation/ValidationHub'
+import ValidationCertsPanel from '../validation/ValidationCertsPanel'
 import ProductionControlHub from '../production-control/ProductionControlHub'
 let _sbCidPr = null
 
@@ -139,6 +139,7 @@ export default function ProductsHub() {
   const [productView, setProductView] = useState(deepLinkProductId ? 'detail' : 'grid') // grid | detail
   const [detailTab, setDetailTab] = useState(searchParams.get('detailTab') || 'info') // info | models | design
   const [riskSub, setRiskSub] = useState('plan') // plan | report
+  const [valSub, setValSub] = useState('valplan') // valplan | valreport | certs
   const openProduct = (p, tabName) => {
     setSelId(p.id || 'main')
     setDetailTab(tabName || 'info')
@@ -292,7 +293,16 @@ export default function ProductsHub() {
                         </div>
                       )}
                       {detailTab === 'validation' && (
-                        <ValidationHub key={'val-' + productKeyOf(product)} embedded role="quality" productKey={productKeyOf(product)} productLabel={product.name} />
+                        <div>
+                          <div className="flex gap-2 mb-3">
+                            {[['valplan', '밸리데이션 계획서'], ['valreport', '밸리데이션 보고서'], ['certs', '성적서 첨부']].map(([id, label]) => (
+                              <button key={id} onClick={() => setValSub(id)} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ background: valSub === id ? 'var(--moss)' : 'var(--bg-soft)', color: valSub === id ? '#fff' : 'var(--ink-mute)', fontWeight: 600 }}>{label}</button>
+                            ))}
+                          </div>
+                          {valSub === 'certs'
+                            ? <ValidationCertsPanel key={'vc-' + productKeyOf(product)} productKey={productKeyOf(product)} productLabel={product.name} />
+                            : <RiskReportPanel key={'vr-' + valSub + '-' + productKeyOf(product)} kind={valSub} productKey={productKeyOf(product)} productLabel={product.name} />}
+                        </div>
                       )}
                       {detailTab === 'pcp' && (
                         <ProductionControlHub key={'pcp-' + productKeyOf(product)} embedded productKey={productKeyOf(product)} productLabel={product.name} />

@@ -3,9 +3,9 @@
 // 저장: localStorage 'qualytree.risk_reports' = { [productKey]: { meta, sections, history } } (qualytree.* 키는 서버와 자동 동기화)
 import { auth } from './auth'
 
-const KEYS = { report: 'qualytree.risk_reports', plan: 'qualytree.risk_plans' }
+const KEYS = { report: 'qualytree.risk_reports', plan: 'qualytree.risk_plans', valplan: 'qualytree.validation_plans', valreport: 'qualytree.validation_reports' }
 const keyOf = (kind) => KEYS[kind] || KEYS.report
-export const KIND_LABEL = { report: '위험관리 보고서', plan: '위험관리 계획서' }
+export const KIND_LABEL = { report: '위험관리 보고서', plan: '위험관리 계획서', valplan: '밸리데이션 계획서', valreport: '밸리데이션 보고서' }
 const uid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
 // 표준 목차 — 보고서(12개 장) / 계획서(ISO 14971 §4.4 위험관리 계획 항목 기준 초안)
@@ -14,6 +14,11 @@ export const STANDARD_TOCS = {
     '위험분석', '위험산정결과', '위험통제', '전체 잔여위험에 대한 허용가능평가', '위험관리 보고', '생산 및 생산후 정보'],
   plan: ['개요', '목적 및 적용범위', '용어의 정의', '적용규격 및 관련문서', '일반적 제품 설명', '위험관리 책임과 권한',
     '인원의 자격', '위험관리 활동 계획', '위험허용 기준', '위험통제 수단의 검증 계획', '전체 잔여위험 평가 기준', '생산 및 생산후 정보 수집'],
+  // 밸리데이션 계획서·보고서 — ISO 13485 §7.5.6·§7.5.7 기준 초안(실제 사용 문서가 있으면 전체 붙여넣기로 대체)
+  valplan: ['목적', '적용범위', '용어 및 약어', '관련 문서 및 규격', '책임과 권한', '밸리데이션 대상 공정·제품',
+    '밸리데이션 전략 (IQ/OQ/PQ)', '설비·장비·계측기', '시험 방법 및 샘플링 계획', '판정 기준', '추진 일정', '변경관리 및 재밸리데이션'],
+  valreport: ['목적', '적용범위', '관련 문서', '밸리데이션 개요 (대상·기간)', '설비 설치 적격성 (IQ)', '운전 적격성 (OQ)',
+    '성능 적격성 (PQ)', '시험 결과 및 데이터', '이탈 사항 및 조치', '결론 및 판정', '첨부 (시험·검증 성적서)', '재밸리데이션 계획'],
 }
 export const STANDARD_TOC = STANDARD_TOCS.report
 
