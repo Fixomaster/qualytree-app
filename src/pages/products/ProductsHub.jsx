@@ -54,7 +54,6 @@ import { INSP_TYPES } from '../../lib/inspectionStandardConstants'
 import CustomerReqHub from '../customer-req/CustomerReqHub'
 import DesignHistoryHub from '../dhf/DesignHistoryHub'
 import DeviceFileHub from '../device-file/DeviceFileHub'
-import RiskHub from '../risk/RiskHub'
 import RiskReportPanel from '../risk/RiskReportPanel'
 import ValidationHub from '../validation/ValidationHub'
 import ProductionControlHub from '../production-control/ProductionControlHub'
@@ -139,7 +138,7 @@ export default function ProductsHub() {
   // 제품 탭 전용: 카드 그리드(목록) ↔ 상세(기본정보/모델 목록/설계 계획) 전환
   const [productView, setProductView] = useState(deepLinkProductId ? 'detail' : 'grid') // grid | detail
   const [detailTab, setDetailTab] = useState(searchParams.get('detailTab') || 'info') // info | models | design
-  const [riskSub, setRiskSub] = useState('register') // register | report
+  const [riskSub, setRiskSub] = useState('plan') // plan | report
   const openProduct = (p, tabName) => {
     setSelId(p.id || 'main')
     setDetailTab(tabName || 'info')
@@ -285,13 +284,11 @@ export default function ProductsHub() {
                       {detailTab === 'risk' && (
                         <div>
                           <div className="flex gap-2 mb-3">
-                            {[['register', '위험 등록·평가'], ['report', '위험관리 보고서']].map(([id, label]) => (
+                            {[['plan', '위험관리 계획서'], ['report', '위험관리 보고서']].map(([id, label]) => (
                               <button key={id} onClick={() => setRiskSub(id)} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ background: riskSub === id ? 'var(--moss)' : 'var(--bg-soft)', color: riskSub === id ? '#fff' : 'var(--ink-mute)', fontWeight: 600 }}>{label}</button>
                             ))}
                           </div>
-                          {riskSub === 'report'
-                            ? <RiskReportPanel key={'rr-' + productKeyOf(product)} productKey={productKeyOf(product)} productLabel={product.name} />
-                            : <RiskHub key={'risk-' + productKeyOf(product)} embedded productKey={productKeyOf(product)} productLabel={product.name} />}
+                          <RiskReportPanel key={'rr-' + riskSub + '-' + productKeyOf(product)} kind={riskSub} productKey={productKeyOf(product)} productLabel={product.name} />
                         </div>
                       )}
                       {detailTab === 'validation' && (

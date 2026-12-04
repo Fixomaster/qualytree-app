@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react'
 import RichTextEditor from '../../components/RichTextEditor'
 import RichView from '../../components/RichView'
 import { RICH_CSS, sanitizeHtml, imageFileToDataUrl, escapeHtml } from '../../lib/richText'
-import { loadReport, commit, newSection, standardSections, splitReportHtml, stripImages, actor } from '../../lib/riskReport'
+import { loadReport, commit, newSection, standardSections, splitReportHtml, stripImages, actor, KIND_LABEL } from '../../lib/riskReport'
 
 const fmt = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` }
 const who = (b) => (b && (b.name ? `${b.name} (${b.email || ''})` : b.email)) || '—'
@@ -31,8 +31,9 @@ async function shrinkImages(html) {
   return doc.body.innerHTML
 }
 
-export default function RiskReportPanel({ productKey, productLabel }) {
-  const [report, setReport] = useState(() => loadReport(productKey))
+export default function RiskReportPanel({ productKey, productLabel, kind = 'report' }) {
+  const docName = KIND_LABEL[kind] || KIND_LABEL.report
+  const [report, setReport] = useState(() => loadReport(productKey, kind))
   const [selId, setSelId] = useState(null)
   const [mode, setMode] = useState('edit') // edit | full | history
   const [editing, setEditing] = useState(false)
@@ -43,14 +44,14 @@ export default function RiskReportPanel({ productKey, productLabel }) {
   const [parsed, setParsed] = useState(null)
   const [busy, setBusy] = useState('')
   const [openHist, setOpenHist] = useState(null)
-  useEffect(() => { setReport(loadReport(productKey)); setSelId(null); setEditing(false) }, [productKey])
+  useEffect(() => { setReport(loadReport(productKey, kind)); setSelId(null); setEditing(false) }, [productKey, kind])
 
   const sections = report.sections
   const sel = sections.find((s) => s.id === selId) || sections[0] || null
   useEffect(() => { if (!selId && sections[0]) setSelId(sections[0].id) }, [sections.length]) // eslint-disable-line
 
   const persist = (next, entry) => {
-    const r = commit(productKey, next, entry)
+    const r = commit(productKey, next, entry, kind)
     if (!r.ok) { alert('저장 공간이 부족해 저장하지 못했습니다. 큰 그림을 줄이거나 불필요한 내용을 정리해 주세요.'); return false }
     setReport(r.report); return true
   }
@@ -86,9 +87,9 @@ export default function RiskReportPanel({ productKey, productLabel }) {
     persist({ ...report, sections: n }, { action: 'reorder', note: `순서 변경: ${sel.title}`, rev: report.meta.rev, titles: [sel.title] })
   }
   const useTemplate = () => {
-    if (sections.length && !window.confirm('현재 목차가 있습니다. 표준 목차 12개를 뒤에 추가할까요?')) return
-    const add = standardSections()
-    persist({ ...report, sections: [...sections, ...add] }, { action: 'template', note: '표준 목차(12개 장) 생성', rev: report.meta.rev, titles: add.map((s) => s.title) })
+    if (sections.length && !window.confirm('현재 목차가 있습니다. 표준 목차 12개를 뒤에 추가할까요? (실제 사용 중인 문서가 있으면 "전체 붙여넣기"로 대체하세요)')) return
+    const add = standardSections(kind)
+    persist({ ...report, sections: [...sections, ...add] }, { action: 'template', note: `${docName} 표준 목차(12개 장) 생성`, rev: report.meta.rev, titles: add.map((s) => s.title) })
   }
 
   // ───── 전체 붙여넣기 / 파일 불러오기
@@ -116,7 +117,7 @@ export default function RiskReportPanel({ productKey, productLabel }) {
   }
   const applyImport = () => {
     if (!parsed || !parsed.length) return
-    const note = askNote('보고서 전체 붙여넣기'); if (note === null) return
+    const note = askNote(docName + ' 전체 붙여넣기'); if (note === null) return
     const made = parsed.map((p) => newSection(p.no, p.title, p.html))
     const next = importMode === 'replace' ? { ...report, sections: made } : { ...report, sections: [...sections, ...made] }
     const before = importMode === 'replace' ? Object.fromEntries(sections.map((s) => [s.id, stripImages(s.html)])) : undefined
@@ -154,14 +155,14 @@ export default function RiskReportPanel({ productKey, productLabel }) {
         <div className="flex gap-2 mt-3 flex-wrap items-center">
           {tab('edit', '목차별 작성·수정')}{tab('full', '전체 보기')}{tab('history', `수정 이력 (${report.history.length})`)}
           <span className="flex-1" />
-          <button onClick={() => { setImportOpen((v) => !v); setParsed(null) }} className="btn-primary text-[12.5px]">📋 보고서 전체 붙여넣기·불러오기</button>
+          <button onClick={() => { setImportOpen((v) => !v); setParsed(null) }} className="btn-primary text-[12.5px]">📋 {docName} 전체 붙여넣기·불러오기</button>
           <button onClick={print} className="btn-ghost text-[12px]">인쇄/PDF</button>
         </div>
       </div>
 
       {importOpen && (
         <div className="card-base p-4" style={{ border: '2px solid var(--moss)' }}>
-          <div className="text-[13px] font-semibold mb-1" style={{ color: 'var(--moss)' }}>보고서 전체 붙여넣기</div>
+          <div className="text-[13px] font-semibold mb-1" style={{ color: 'var(--moss)' }}>{docName} 전체 붙여넣기</div>
           <div className="text-[12px] mb-2" style={{ color: 'var(--ink-mute)' }}>
             한글(HWP)·Word 문서에서 <b>전체 선택(Ctrl+A) → 복사(Ctrl+C)</b> 후 아래 칸에 <b>붙여넣기(Ctrl+V)</b> 하세요. 표·서식이 유지되고, "1. 개요", "2. 목적 및 적용범위"처럼 번호 제목을 기준으로 목차별로 자동 나뉩니다. 붙여넣기에서 그림이 빠지면 나뉜 뒤 해당 목차에서 그림을 추가하세요. 또는 .docx / .html 파일을 올릴 수도 있습니다.
           </div>
@@ -171,7 +172,7 @@ export default function RiskReportPanel({ productKey, productLabel }) {
             <label className="text-[12px] flex items-center gap-1"><input type="radio" checked={importMode === 'append'} onChange={() => setImportMode('append')} /> 기존 뒤에 추가</label>
             {busy && <span className="text-[12px]" style={{ color: 'var(--rust)' }}>{busy}</span>}
           </div>
-          <RichTextEditor value={importHtml} onChange={(v) => { setImportHtml(v); setParsed(null) }} minHeight={220} placeholder="여기에 보고서 전체를 붙여넣으세요" />
+          <RichTextEditor value={importHtml} onChange={(v) => { setImportHtml(v); setParsed(null) }} minHeight={220} placeholder={`여기에 ${docName} 전체를 붙여넣으세요`} />
           <div className="flex gap-2 mt-2">
             <button onClick={analyze} className="btn-primary text-[12.5px]">목차별로 자동 분리</button>
             <button onClick={() => { setImportOpen(false); setImportHtml(''); setParsed(null) }} className="btn-ghost text-[12.5px]">닫기</button>
@@ -199,8 +200,8 @@ export default function RiskReportPanel({ productKey, productLabel }) {
             </div>
             {sections.length === 0 && (
               <div className="p-2 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-                목차가 없습니다.<br />위의 "보고서 전체 붙여넣기" 또는 아래 버튼으로 시작하세요.
-                <button onClick={useTemplate} className="btn-ghost text-[11.5px] mt-2 w-full">표준 목차 12개 만들기</button>
+                목차가 없습니다.<br />위의 "{docName} 전체 붙여넣기" 또는 아래 버튼으로 시작하세요.
+                <button onClick={useTemplate} className="btn-ghost text-[11.5px] mt-2 w-full">표준 목차 만들기</button>
               </div>
             )}
             <div className="space-y-0.5 max-h-[60vh] overflow-auto">
@@ -214,7 +215,7 @@ export default function RiskReportPanel({ productKey, productLabel }) {
                 )
               })}
             </div>
-            {sections.length > 0 && <button onClick={useTemplate} className="text-[11px] mt-2 px-1" style={{ color: 'var(--ink-faint)' }}>+ 표준 목차 12개 추가</button>}
+            {sections.length > 0 && <button onClick={useTemplate} className="text-[11px] mt-2 px-1" style={{ color: 'var(--ink-faint)' }}>+ 표준 목차 추가</button>}
           </div>
 
           <div className="card-base p-4">
@@ -241,7 +242,7 @@ export default function RiskReportPanel({ productKey, productLabel }) {
                     </div>
                   </>
                 ) : (
-                  <RichView value={sel.html} className="text-[12.5px]" empty={<div className="text-[12.5px] py-8 text-center" style={{ color: 'var(--ink-faint)' }}>내용이 없습니다. "편집"을 눌러 입력하거나 보고서 전체를 붙여넣으세요.</div>} />
+                  <RichView value={sel.html} className="text-[12.5px]" empty={<div className="text-[12.5px] py-8 text-center" style={{ color: 'var(--ink-faint)' }}>내용이 없습니다. "편집"을 눌러 입력하거나 {docName} 전체를 붙여넣으세요.</div>} />
                 )}
               </>
             )}

@@ -3,28 +3,33 @@
 // 저장: localStorage 'qualytree.risk_reports' = { [productKey]: { meta, sections, history } } (qualytree.* 키는 서버와 자동 동기화)
 import { auth } from './auth'
 
-const KEY = 'qualytree.risk_reports'
+const KEYS = { report: 'qualytree.risk_reports', plan: 'qualytree.risk_plans' }
+const keyOf = (kind) => KEYS[kind] || KEYS.report
+export const KIND_LABEL = { report: '위험관리 보고서', plan: '위험관리 계획서' }
 const uid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
-// 표준 목차 — 위험관리 보고서(ISO 14971) 12개 장
-export const STANDARD_TOC = [
-  '개요', '목적 및 적용범위', '용어의 정의', '적용규격 및 관련문서', '일반적 제품 설명', '검증계획',
-  '위험분석', '위험산정결과', '위험통제', '전체 잔여위험에 대한 허용가능평가', '위험관리 보고', '생산 및 생산후 정보',
-]
-
-const emptyReport = () => ({ meta: { docNo: '', title: '위험관리 보고서', rev: '0', effectiveDate: '' }, sections: [], history: [] })
-
-function loadAll() { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} } }
-export function loadReport(productKey) {
-  const r = loadAll()[productKey || 'main']
-  return r ? { ...emptyReport(), ...r, meta: { ...emptyReport().meta, ...(r.meta || {}) } } : emptyReport()
+// 표준 목차 — 보고서(12개 장) / 계획서(ISO 14971 §4.4 위험관리 계획 항목 기준 초안)
+export const STANDARD_TOCS = {
+  report: ['개요', '목적 및 적용범위', '용어의 정의', '적용규격 및 관련문서', '일반적 제품 설명', '검증계획',
+    '위험분석', '위험산정결과', '위험통제', '전체 잔여위험에 대한 허용가능평가', '위험관리 보고', '생산 및 생산후 정보'],
+  plan: ['개요', '목적 및 적용범위', '용어의 정의', '적용규격 및 관련문서', '일반적 제품 설명', '위험관리 책임과 권한',
+    '인원의 자격', '위험관리 활동 계획', '위험허용 기준', '위험통제 수단의 검증 계획', '전체 잔여위험 평가 기준', '생산 및 생산후 정보 수집'],
 }
-export function saveReport(productKey, report) {
-  const all = loadAll(); all[productKey || 'main'] = report
-  try { localStorage.setItem(KEY, JSON.stringify(all)); return true } catch { return false }
+export const STANDARD_TOC = STANDARD_TOCS.report
+
+const emptyReport = (kind) => ({ meta: { docNo: '', title: KIND_LABEL[kind] || KIND_LABEL.report, rev: '0', effectiveDate: '' }, sections: [], history: [] })
+
+function loadAll(kind) { try { const v = JSON.parse(localStorage.getItem(keyOf(kind)) || '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} } }
+export function loadReport(productKey, kind = 'report') {
+  const r = loadAll(kind)[productKey || 'main']
+  return r ? { ...emptyReport(kind), ...r, meta: { ...emptyReport(kind).meta, ...(r.meta || {}) } } : emptyReport(kind)
+}
+export function saveReport(productKey, report, kind = 'report') {
+  const all = loadAll(kind); all[productKey || 'main'] = report
+  try { localStorage.setItem(keyOf(kind), JSON.stringify(all)); return true } catch { return false }
 }
 export const newSection = (no, title, html = '') => ({ id: uid(), no, title, html })
-export function standardSections() { return STANDARD_TOC.map((t, i) => newSection(i + 1, t, '')) }
+export function standardSections(kind = 'report') { return (STANDARD_TOCS[kind] || STANDARD_TOCS.report).map((t, i) => newSection(i + 1, t, '')) }
 
 export function actor() {
   try { const u = auth.current(); return { name: (u && u.name) || '', email: (u && u.email) || '' } } catch { return { name: '', email: '' } }
@@ -33,10 +38,10 @@ export function actor() {
 export const stripImages = (html) => String(html || '').replace(/<img[^>]*>/gi, '[그림]')
 
 /** 이력 한 건 추가 후 저장. entry: { action, note, rev, titles, before } */
-export function commit(productKey, report, entry) {
+export function commit(productKey, report, entry, kind = 'report') {
   const h = { id: uid(), at: new Date().toISOString(), by: actor(), ...entry }
   const next = { ...report, history: [...(report.history || []), h].slice(-80) }
-  const ok = saveReport(productKey, next)
+  const ok = saveReport(productKey, next, kind)
   return { ok, report: next }
 }
 
