@@ -35,15 +35,27 @@ export function pageToLines(items) {
 }
 
 /** 줄 목록 → 블록[{type:'p'|'table', ...}] */
-export function linesToBlocks(lines) {
+const HEADLINE_RE = /^(\d{1,2}\s*[.)]?\s*[가-힣A-Za-z]|제\s*\d{1,2}\s*[장절조항]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\s*[.)]?\s*\S|[IVX]{1,4}\s*[.)]\s*\S)/
+const isHeadLine = (ln, bodyH) => {
+  const text = norm(ln.cells.map((c) => c.text).join(' '))
+  if (!text || text.length > 46 || ln.cells.length > 3) return false
+  if (/[?？.。다까요]$/.test(text.replace(/\s+/g, '')) && !(bodyH && ln.h >= bodyH * 1.12)) return false
+  const first = ln.cells[0].text
+  if (ln.cells.length > 1 && !/^(\d{1,2}\.?|제\s*\d+\s*[장절]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\.?)$/.test(first)) return false // "번호 + 제목" 두 칸만 제목으로 합침
+  return HEADLINE_RE.test(text) || (bodyH && ln.h >= bodyH * 1.25 && text.length <= 30)
+}
+export function linesToBlocks(lines, opts = {}) {
+  const bodyH = opts.bodyH || 0
   const blocks = []
   let table = null // { anchors:[x], rows:[[text,...]], lastY, lastH }
   let para = null  // { text, lastY, lastH }
   const flushPara = () => { if (para) { blocks.push({ type: 'p', text: para.text }); para = null } }
+  const flushHead = (ln) => { flushPara(); flushTable(); blocks.push({ type: 'h', text: norm(ln.cells.map((c) => c.text).join(' ')) }) }
   const flushTable = () => { if (table) { blocks.push({ type: 'table', rows: table.rows, cols: table.anchors.length }); table = null } }
   const colOf = (anchors, x) => { let k = 0; anchors.forEach((a, i) => { if (x >= a - 12) k = i }); return k }
   lines.forEach((ln) => {
     const multi = ln.cells.length >= 2
+    if (!(table && multi && ln.cells.every((c) => table.anchors.some((a) => Math.abs(a - c.x) < 14))) && !(table && !multi && table.rows.length && table.lastY - ln.y < ln.h * 2.4 && !(bodyH && ln.h >= bodyH * 1.12)) && isHeadLine(ln, bodyH)) { flushHead(ln); return }
     if (table) {
       const gap = table.lastY - ln.y
       const aligned = ln.cells.every((c) => table.anchors.some((a) => Math.abs(a - c.x) < 14))
@@ -196,7 +208,7 @@ export function buildTableRows(tb, items) {
 }
 
 const gridHtml = (rows) => `<table border="1"><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td${c.colspan > 1 ? ` colspan="${c.colspan}"` : ''}${c.rowspan > 1 ? ` rowspan="${c.rowspan}"` : ''}>${esc(c.text).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody></table>`
-const blockHtml = (b) => (b.type === 'grid' ? gridHtml(b.rows) : b.type === 'p'
+const blockHtml = (b) => (b.type === 'h' ? `<h3>${esc(b.text)}</h3>` : b.type === 'grid' ? gridHtml(b.rows) : b.type === 'p'
   ? `<p>${esc(b.text)}</p>`
   : `<table border="1"><tbody>${b.rows.map((r) => (Array.isArray(r) ? `<tr>${r.map((c) => `<td>${esc(c).replace(/&lt;br&gt;/g, '<br>')}</td>`).join('')}</tr>` : `<tr><td colspan="${b.cols}"><b>${esc(r.span)}</b></td></tr>`)).join('')}</tbody></table>`)
 
@@ -238,6 +250,11 @@ export async function pdfDocToHtml(pdf, opts = {}) {
   pages.forEach((p) => { new Set(p.lines.filter((l) => l.top < 0.09 || l.top > 0.91).map(sig)).forEach((k) => freq.set(k, (freq.get(k) || 0) + 1)) })
   const thresh = Math.max(3, Math.ceil(n * 0.4))
   const isNoise = (l) => (l.top < 0.09 || l.top > 0.91) && (freq.get(sig(l)) >= thresh || /^[-–—]?\s*\d{1,3}\s*[-–—]?$/.test(sig(l).replace(/#/g, '1')) || /^\d+\s*\/\s*\d+$/.test(norm(l.cells[0].text)))
+  // 본문 글자 크기(글자 수 가중 중앙값) — 이보다 큰 짧은 줄은 제목으로 본다
+  const hs = []
+  pages.forEach((p) => p.lines.forEach((l) => { const n = l.cells.reduce((m, c) => m + c.text.length, 0); for (let k = 0; k < Math.min(n, 60); k += 6) hs.push(Math.round(l.h * 2) / 2) }))
+  hs.sort((a, b) => a - b)
+  const bodyH = hs.length ? hs[Math.floor(hs.length / 2)] : 0
   const out = []
   let imgCount = 0
   const scanned = pages.every((p) => p.chars < 20)
@@ -249,7 +266,7 @@ export async function pdfDocToHtml(pdf, opts = {}) {
     let group = []
     const sortedGrid = p.gridTables.slice().sort((a, b) => b.y - a.y)
     let gi = 0
-    const flushGroup = () => { if (group.length) { linesToBlocks(group).forEach((b) => order.push(b)); group = [] } }
+    const flushGroup = () => { if (group.length) { linesToBlocks(group, { bodyH }).forEach((b) => order.push(b)); group = [] } }
     lines.forEach((l) => {
       while (gi < sortedGrid.length && sortedGrid[gi].y >= l.y) { flushGroup(); order.push({ type: 'grid', rows: sortedGrid[gi].rows, cols: Math.max(...sortedGrid[gi].rows.map((r) => r.reduce((m, c) => m + c.colspan, 0))) }); gi++ }
       group.push(l)

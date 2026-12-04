@@ -71,7 +71,7 @@ export function commit(productKey, report, entry, kind = 'report') {
 }
 
 const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim()
-const HEAD_RE = /^(\d{1,2})\s*\.\s+(?!\d)(\S.{0,40})$/
+const HEAD_RE = /^(\d{1,2})\s*[.)]\s*(?!\d)(\S.{0,40})$/
 // 본문 속 번호 문항(예: "8. 의료기기가 …는가?")을 제목으로 오인하지 않도록 문장형(물음표·마침표로 끝남)은 제외
 const isTitleLike = (t) => !/[?？.。]$/.test(t) && !/(다|까)$/.test(t.replace(/\s+/g, ''))
 const WRAP = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'FONT', 'BODY'])
@@ -101,26 +101,47 @@ export function splitReportHtml(html) {
       blocks.splice(i, 1, ...parts)
     }
   }
-  const cover = { no: 0, title: '표지·목차', parts: [] }
-  let sections = []
-  let cur = cover
-  let last = 0
-  blocks.forEach((el) => {
-    let m = null
-    if (!['TABLE', 'UL', 'OL', 'IMG'].includes(el.tagName)) { m = HEAD_RE.exec(norm(el.textContent)); if (m && !isTitleLike(m[2])) m = null }
-    if (m && Number(m[1]) === last + 1) {
-      last = Number(m[1]); cur = { no: last, title: norm(m[2]), parts: [] }; sections.push(cur)
-    } else if (m && Number(m[1]) === 1 && last > 1 && sections.slice(0, -1).every((s) => !s.parts.length)) {
-      // 번호 목록으로 붙여넣은 목차(내용 없음) 뒤에 본문 1번이 다시 시작 → 목차 항목은 버리고,
-      // 목차 바로 뒤에 붙은 개정이력·결재 표 등은 표지 내용으로 옮긴다
-      cover.parts.push(...sections[sections.length - 1].parts)
-      sections = []; last = 1; cur = { no: 1, title: norm(m[2]), parts: [] }; sections.push(cur)
-    } else {
-      cur.parts.push(el.outerHTML)
-    }
-  })
-  const out = sections.map((s) => ({ no: s.no, title: s.title, html: s.parts.join('') }))
-  const coverHtml = cover.parts.join('')
-  if (coverHtml.replace(/<[^>]*>/g, '').trim() || /<img|<table/i.test(coverHtml)) out.unshift({ no: 0, title: cover.title, html: coverHtml })
-  return out
+  const ROMAN = { 'Ⅰ': 1, 'Ⅱ': 2, 'Ⅲ': 3, 'Ⅳ': 4, 'Ⅴ': 5, 'Ⅵ': 6, 'Ⅶ': 7, 'Ⅷ': 8, 'Ⅸ': 9, 'Ⅹ': 10 }
+  // 제목 인식 단계: 1) "1. 개요" 2) 느슨한 형식("1 개요", "1)개요", "제1장 …", "Ⅰ. …") 3) 제목 태그(H1~H3)·굵은 한 줄
+  const matchers = [
+    (el) => { const t = norm(el.textContent); const m = HEAD_RE.exec(t); return m && isTitleLike(m[2]) ? { n: Number(m[1]), title: norm(m[2]) } : null },
+    (el) => {
+      const t = norm(el.textContent)
+      let m = HEAD_RE.exec(t); if (m && isTitleLike(m[2])) return { n: Number(m[1]), title: norm(m[2]) }
+      m = /^(\d{1,2})\s+([가-힣A-Za-z][^.]{0,38})$/.exec(t); if (m && isTitleLike(m[2]) && m[2].length <= 30) return { n: Number(m[1]), title: norm(m[2]) }
+      m = /^제\s*(\d{1,2})\s*[장절조항]\s*[.:)]?\s*(\S.{0,40})$/.exec(t); if (m) return { n: Number(m[1]), title: norm(m[2]) }
+      m = /^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])\s*[.)]?\s*(\S.{0,40})$/.exec(t); if (m) return { n: ROMAN[m[1]], title: norm(m[2]) }
+      m = /^(I{1,3}|IV|V|VI{0,3}|IX|X)\s*[.)]\s*(\S.{0,40})$/.exec(t)
+      if (m) { const R = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 }; return { n: R[m[1]], title: norm(m[2]) } }
+      return null
+    },
+  ]
+  const run = (match, sequential) => {
+    const cover = { no: 0, title: '표지·목차', parts: [] }
+    let sections = [], cur = cover, last = 0
+    blocks.forEach((el) => {
+      let m = null
+      if (!['TABLE', 'UL', 'OL', 'IMG'].includes(el.tagName)) m = match(el)
+      const take = (n, title) => { last = sequential ? n : last + 1; cur = { no: last, title, parts: [] }; sections.push(cur) }
+      if (m && (!sequential || m.n === last + 1)) take(m.n, m.title)
+      else if (m && sequential && m.n === 1 && last > 1 && sections.slice(0, -1).every((s) => !s.parts.length)) {
+        cover.parts.push(...sections[sections.length - 1].parts)
+        sections = []; last = 0; take(1, m.title)
+      } else cur.parts.push(el.outerHTML)
+    })
+    const out = sections.map((s) => ({ no: s.no, title: s.title, html: s.parts.join('') }))
+    const coverHtml = cover.parts.join('')
+    if (coverHtml.replace(/<[^>]*>/g, '').trim() || /<img|<table/i.test(coverHtml)) out.unshift({ no: 0, title: cover.title, html: coverHtml })
+    return out
+  }
+  const count = (o) => o.filter((x) => x.no > 0).length
+  let res = run(matchers[0], true)
+  if (count(res) < 2) { const r2 = run(matchers[1], true); if (count(r2) > count(res)) res = r2 }
+  if (count(res) < 2) {
+    // 번호가 없거나 규칙이 다른 문서 — 제목 태그/굵은 짧은 한 줄을 그대로 목차로 사용
+    const isH = (el) => /^H[1-4]$/.test(el.tagName) && norm(el.textContent).length > 0 && norm(el.textContent).length <= 60
+    const r3 = run((el) => (isH(el) ? { n: 0, title: norm(el.textContent).replace(/^\d{1,2}\s*[.)]?\s*/, '') || norm(el.textContent) } : null), false)
+    if (count(r3) > count(res)) res = r3
+  }
+  return res
 }
