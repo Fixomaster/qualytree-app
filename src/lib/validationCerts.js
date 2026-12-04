@@ -6,10 +6,11 @@
 import { supabase } from './supabaseClient'
 import { auth } from './auth'
 import { imageFileToDataUrl } from './richText'
+import { getActiveCompanyId } from './cloudSync'
 
 const KEY = 'qualytree.validation_certs'
 export const MAX_FILE_BYTES = 3 * 1024 * 1024
-const MAX_LOCAL_BYTES = 1.5 * 1024 * 1024
+
 const uid = () => 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)
 
 function loadAll() { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} } }
@@ -20,7 +21,15 @@ export function saveCerts(productKey, list) {
 }
 export function newCertId() { return uid() }
 export function actor() { try { const u = auth.current(); return { name: (u && u.name) || '', email: (u && u.email) || '' } } catch { return { name: '', email: '' } } }
-const companyId = () => { try { const u = auth.current(); return (u && u.company && u.company.id) || null } catch { return null } }
+const companyId = () => { try { const u = auth.current(); return getActiveCompanyId() || (u && u.company && u.company.id) || null } catch { return null } }
+
+// 로그인 회사가 없을 때 쓰는 브라우저 내부 저장소(IndexedDB) — localStorage(약 5MB)와 달리 용량이 넉넉하다
+const idb = () => new Promise((resolve, reject) => {
+  const rq = indexedDB.open('qualytree_files', 1)
+  rq.onupgradeneeded = () => rq.result.createObjectStore('f')
+  rq.onsuccess = () => resolve(rq.result); rq.onerror = () => reject(rq.error)
+})
+const idbRun = async (mode, fn) => { const db = await idb(); return new Promise((resolve, reject) => { const tx = db.transaction('f', mode); const r = fn(tx.objectStore('f')); tx.oncomplete = () => resolve(r && r.result); tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error) }) }
 
 const readAsDataUrl = (file) => new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result)); fr.onerror = () => reject(new Error('파일을 읽을 수 없습니다.')); fr.readAsDataURL(file) })
 
@@ -35,12 +44,12 @@ export async function putFile(file) {
     if (error) throw new Error('서버에 저장하지 못했습니다: ' + (error.message || error))
     return { ...meta, store: 'cloud' }
   }
-  if (data.length > MAX_LOCAL_BYTES) throw new Error('로그인한 회사 계정이 아니라 이 브라우저에는 1.5MB 이하만 저장할 수 있습니다.')
-  try { localStorage.setItem('attach.local.' + meta.id, JSON.stringify({ name: meta.name, type: meta.type, data })) } catch { throw new Error('브라우저 저장 공간이 부족합니다.') }
-  return { ...meta, store: 'local' }
+  try { await idbRun('readwrite', (st) => st.put({ name: meta.name, type: meta.type, data }, meta.id)) } catch { throw new Error('이 브라우저에 파일을 저장하지 못했습니다. 회사 계정으로 로그인한 상태에서 다시 시도해 주세요.') }
+  return { ...meta, store: 'idb' }
 }
 /** 파일 본체 읽기 → { name, type, data(dataURL) } */
 export async function getFile(meta) {
+  if (meta.store === 'idb') { try { return (await idbRun('readonly', (st) => st.get(meta.id))) || null } catch { return null } }
   if (meta.store === 'local') { try { return JSON.parse(localStorage.getItem('attach.local.' + meta.id) || 'null') } catch { return null } }
   const cid = companyId(); if (!cid) return null
   const { data, error } = await supabase.from('company_data').select('payload').eq('company_id', cid).eq('data_type', 'attachment').eq('data_key', 'file:' + meta.id).maybeSingle()
@@ -48,6 +57,7 @@ export async function getFile(meta) {
   return data.payload
 }
 export async function delFile(meta) {
+  if (meta.store === 'idb') { try { await idbRun('readwrite', (st) => st.delete(meta.id)) } catch { /* ignore */ } return }
   if (meta.store === 'local') { try { localStorage.removeItem('attach.local.' + meta.id) } catch { /* ignore */ } return }
   const cid = companyId(); if (!cid) return
   await supabase.from('company_data').delete().eq('company_id', cid).eq('data_type', 'attachment').eq('data_key', 'file:' + meta.id)

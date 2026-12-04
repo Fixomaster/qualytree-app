@@ -180,6 +180,7 @@ function setSyncStatus(s) {
   syncStatus = s
   statusListeners.forEach((fn) => { try { fn(s) } catch { /* ignore */ } })
 }
+export function getActiveCompanyId() { return initializedFor || currentCompanyId || null }
 export function getSyncStatus() { return syncStatus }
 export function subscribeSyncStatus(fn) {
   statusListeners.add(fn)
