@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect } from 'react'
 import RichTextEditor from '../../components/RichTextEditor'
 import RichView from '../../components/RichView'
+import { pdfFileToHtml } from '../../lib/pdfImport'
 import { RICH_CSS, sanitizeHtml, imageFileToDataUrl, escapeHtml } from '../../lib/richText'
 import { loadReport, commit, newSection, standardSections, splitReportHtml, stripImages, actor, KIND_LABEL } from '../../lib/riskReport'
 
@@ -110,7 +111,12 @@ export default function RiskReportPanel({ productKey, productLabel, kind = 'repo
       let html = ''
       if (/\.docx$/i.test(f.name)) { const m = await loadMammoth(); html = (await m.convertToHtml({ arrayBuffer: await f.arrayBuffer() })).value }
       else if (/\.html?$/i.test(f.name)) { html = await f.text() }
-      else { alert('.docx 또는 .html 파일만 불러올 수 있습니다. 한글(HWP) 파일은 한글에서 전체 선택·복사 후 아래 입력칸에 붙여넣거나, "다른 이름으로 저장"에서 .docx로 저장해 올려 주세요.'); setBusy(''); return }
+      else if (/\.pdf$/i.test(f.name)) {
+        const res = await pdfFileToHtml(f, { imagePages: 'auto', onProgress: (n, t) => setBusy(`PDF 분석 중… ${n}/${t}쪽`) })
+        html = res.html
+        if (res.scanned) alert('글자가 없는 스캔본 PDF로 보여 쪽 이미지로 불러왔습니다. 글자 인식(OCR)은 되지 않으니 .docx 원본이 있으면 그것을 권장합니다.')
+      }
+      else { alert('.docx, .pdf, .html 파일만 불러올 수 있습니다. 한글(HWP) 파일은 한글에서 전체 선택·복사 후 아래 입력칸에 붙여넣거나, "다른 이름으로 저장"에서 .docx로 저장해 올려 주세요.'); setBusy(''); return }
       setImportHtml(sanitizeHtml(html)); setParsed(null)
     } catch (err) { alert(err.message || '파일을 읽지 못했습니다.') }
     setBusy('')
@@ -167,7 +173,7 @@ export default function RiskReportPanel({ productKey, productLabel, kind = 'repo
             한글(HWP)·Word 문서에서 <b>전체 선택(Ctrl+A) → 복사(Ctrl+C)</b> 후 아래 칸에 <b>붙여넣기(Ctrl+V)</b> 하세요. 표·서식이 유지되고, "1. 개요", "2. 목적 및 적용범위"처럼 번호 제목을 기준으로 목차별로 자동 나뉩니다. 붙여넣기에서 그림이 빠지면 나뉜 뒤 해당 목차에서 그림을 추가하세요. 또는 .docx / .html 파일을 올릴 수도 있습니다.
           </div>
           <div className="flex gap-2 items-center mb-2 flex-wrap">
-            <label className="btn-ghost text-[12px] cursor-pointer">📄 파일 불러오기 (.docx / .html)<input type="file" accept=".docx,.html,.htm" className="hidden" onChange={onFile} /></label>
+            <label className="btn-ghost text-[12px] cursor-pointer">📄 파일 불러오기 (.docx / .pdf / .html)<input type="file" accept=".docx,.pdf,.html,.htm" className="hidden" onChange={onFile} /></label>
             <label className="text-[12px] flex items-center gap-1"><input type="radio" checked={importMode === 'replace'} onChange={() => setImportMode('replace')} /> 기존 내용 대체</label>
             <label className="text-[12px] flex items-center gap-1"><input type="radio" checked={importMode === 'append'} onChange={() => setImportMode('append')} /> 기존 뒤에 추가</label>
             {busy && <span className="text-[12px]" style={{ color: 'var(--rust)' }}>{busy}</span>}

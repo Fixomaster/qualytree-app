@@ -51,7 +51,9 @@ export function commit(productKey, report, entry, kind = 'report') {
 }
 
 const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim()
-const HEAD_RE = /^(\d{1,2})\s*\.\s+(?!\d)(\S.{0,60})$/
+const HEAD_RE = /^(\d{1,2})\s*\.\s+(?!\d)(\S.{0,40})$/
+// 본문 속 번호 문항(예: "8. 의료기기가 …는가?")을 제목으로 오인하지 않도록 문장형(물음표·마침표로 끝남)은 제외
+const isTitleLike = (t) => !/[?？.。]$/.test(t) && !/(다|까)$/.test(t.replace(/\s+/g, ''))
 const WRAP = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'FONT', 'BODY'])
 
 /**
@@ -71,13 +73,21 @@ export function splitReportHtml(html) {
     })
   }
   flat(doc.body)
+  // 일반 텍스트로 붙여넣어 줄바꿈(<br>)으로만 이어진 덩어리는 줄 단위 문단으로 나눈다
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const el = blocks[i]
+    if (['P', 'DIV'].includes(el.tagName) && el.querySelectorAll('br').length >= 3 && !el.querySelector('table,p,div,ul,ol,img')) {
+      const parts = el.innerHTML.split(/<br\s*\/?>/i).map((h) => h.trim()).filter(Boolean).map((h) => { const p = doc.createElement('p'); p.innerHTML = h; return p })
+      blocks.splice(i, 1, ...parts)
+    }
+  }
   const cover = { no: 0, title: '표지·목차', parts: [] }
   let sections = []
   let cur = cover
   let last = 0
   blocks.forEach((el) => {
     let m = null
-    if (!['TABLE', 'UL', 'OL', 'IMG'].includes(el.tagName)) m = HEAD_RE.exec(norm(el.textContent))
+    if (!['TABLE', 'UL', 'OL', 'IMG'].includes(el.tagName)) { m = HEAD_RE.exec(norm(el.textContent)); if (m && !isTitleLike(m[2])) m = null }
     if (m && Number(m[1]) === last + 1) {
       last = Number(m[1]); cur = { no: last, title: norm(m[2]), parts: [] }; sections.push(cur)
     } else if (m && Number(m[1]) === 1 && last > 1 && sections.slice(0, -1).every((s) => !s.parts.length)) {

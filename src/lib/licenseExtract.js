@@ -7,7 +7,7 @@
 
 const PDFJS_VERSION = '3.11.174'
 
-function loadPdfJs() {
+export function loadPdfJs() {
   if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib)
   return new Promise((resolve, reject) => {
     const sc = document.createElement('script')
