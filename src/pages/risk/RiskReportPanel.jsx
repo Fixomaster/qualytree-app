@@ -5,7 +5,7 @@ import RichTextEditor from '../../components/RichTextEditor'
 import RichView from '../../components/RichView'
 import { pdfFileToHtml } from '../../lib/pdfImport'
 import { RICH_CSS, sanitizeHtml, imageFileToDataUrl, escapeHtml } from '../../lib/richText'
-import { loadReport, commit, newSection, standardSections, splitReportHtml, stripImages, actor, KIND_LABEL } from '../../lib/riskReport'
+import { loadReport, listDocs, addDoc, removeDoc, docKeyOf, commit, newSection, standardSections, splitReportHtml, stripImages, actor, KIND_LABEL } from '../../lib/riskReport'
 
 const fmt = (iso) => { const d = new Date(iso); if (isNaN(d)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` }
 const who = (b) => (b && (b.name ? `${b.name} (${b.email || ''})` : b.email)) || '—'
@@ -32,8 +32,24 @@ async function shrinkImages(html) {
   return doc.body.innerHTML
 }
 
-export default function RiskReportPanel({ productKey, productLabel, kind = 'report' }) {
+export default function RiskReportPanel({ productKey: baseKey, productLabel, kind = 'report' }) {
   const docName = KIND_LABEL[kind] || KIND_LABEL.report
+  const [docId, setDocId] = useState('main')
+  const [docs, setDocs] = useState(() => listDocs(baseKey, kind))
+  const productKey = docKeyOf(baseKey, docId)
+  useEffect(() => { setDocId('main'); setDocs(listDocs(baseKey, kind)) }, [baseKey, kind])
+  const refreshDocs = () => setDocs(listDocs(baseKey, kind))
+  const onAddDoc = () => {
+    const name = window.prompt(`추가할 ${docName}의 이름을 입력하세요.\n(예: 세척 밸리데이션, 포장 밸리데이션, 추가 위험관리 보고서 등)`, '')
+    if (!name || !name.trim()) return
+    const id = addDoc(baseKey, kind, name.trim()); if (!id) { alert('저장 공간이 부족해 추가하지 못했습니다.'); return }
+    setDocId(id); refreshDocs()
+  }
+  const onRemoveDoc = () => {
+    if (docId === 'main') return
+    if (!window.confirm('이 문서를 삭제할까요? 내용과 변경 이력이 모두 삭제되며 되돌릴 수 없습니다.')) return
+    removeDoc(baseKey, kind, docId); setDocId('main'); refreshDocs()
+  }
   const [report, setReport] = useState(() => loadReport(productKey, kind))
   const [selId, setSelId] = useState(null)
   const [mode, setMode] = useState('edit') // edit | full | history
@@ -45,7 +61,7 @@ export default function RiskReportPanel({ productKey, productLabel, kind = 'repo
   const [parsed, setParsed] = useState(null)
   const [busy, setBusy] = useState('')
   const [openHist, setOpenHist] = useState(null)
-  useEffect(() => { setReport(loadReport(productKey, kind)); setSelId(null); setEditing(false) }, [productKey, kind])
+  useEffect(() => { setReport(loadReport(productKey, kind)); setSelId(null); setEditing(false); setMode('edit') }, [productKey, kind])
 
   const sections = report.sections
   const sel = sections.find((s) => s.id === selId) || sections[0] || null
@@ -60,7 +76,7 @@ export default function RiskReportPanel({ productKey, productLabel, kind = 'repo
 
   // ───── 문서정보
   const setMeta = (k, v) => setReport((r) => ({ ...r, meta: { ...r.meta, [k]: v } }))
-  const saveMeta = () => { const note = askNote('문서정보(문서번호·개정번호·시행일) 변경'); if (note === null) return; persist(report, { action: 'meta', note, rev: report.meta.rev, titles: [] }) }
+  const saveMeta = () => { const note = askNote('문서정보(문서번호·개정번호·시행일) 변경'); if (note === null) return; if (persist(report, { action: 'meta', note, rev: report.meta.rev, titles: [] })) refreshDocs() }
 
   // ───── 섹션 편집
   const startEdit = () => { if (!sel) return; setDraft({ title: sel.title, html: sel.html }); setEditing(true) }
@@ -150,6 +166,13 @@ export default function RiskReportPanel({ productKey, productLabel, kind = 'repo
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {docs.map((d) => (
+          <button key={d.id} onClick={() => setDocId(d.id)} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ background: docId === d.id ? 'var(--moss)' : 'var(--bg-soft)', color: docId === d.id ? '#fff' : 'var(--ink-mute)', fontWeight: 600 }}>{d.name}</button>
+        ))}
+        <button onClick={onAddDoc} className="btn-ghost text-[12.5px]">＋ {docName} 추가</button>
+        {docId !== 'main' && <button onClick={onRemoveDoc} className="text-[12px] px-2 py-1" style={{ color: 'var(--rust)' }}>이 문서 삭제</button>}
+      </div>
       <div className="card-base p-3">
         <div className="grid md:grid-cols-[1.3fr_1.6fr_110px_150px_auto] gap-2 items-end">
           <div><div className="text-[10.5px]" style={{ color: 'var(--ink-faint)' }}>문서번호</div><input className={inp} value={report.meta.docNo} onChange={(e) => setMeta('docNo', e.target.value)} placeholder="예: MR-RM-701" /></div>

@@ -33,6 +33,26 @@ export function saveReport(productKey, report, kind = 'report') {
   const all = loadAll(kind); all[productKey || 'main'] = report
   try { localStorage.setItem(keyOf(kind), JSON.stringify(all)); return true } catch { return false }
 }
+// ── 같은 제품·종류의 문서를 여러 개 두기: 'main'(기본, 기존 데이터) + 추가 문서 ──
+export const docKeyOf = (baseKey, docId) => (!docId || docId === 'main' ? (baseKey || 'main') : `${baseKey || 'main'}#${docId}`)
+const idxKey = (baseKey) => `${baseKey || 'main'}::docs`
+export function listDocs(baseKey, kind = 'report') {
+  const all = loadAll(kind); const extra = Array.isArray(all[idxKey(baseKey)]) ? all[idxKey(baseKey)] : []
+  const main = all[baseKey || 'main']
+  return [{ id: 'main', name: (main && main.meta && main.meta.title) || KIND_LABEL[kind] }, ...extra.map((d) => { const r = all[docKeyOf(baseKey, d.id)]; return { id: d.id, name: (r && r.meta && r.meta.title) || d.name } })]
+}
+export function addDoc(baseKey, kind, name) {
+  const all = loadAll(kind); const id = uid(); const k = idxKey(baseKey)
+  all[k] = [...(Array.isArray(all[k]) ? all[k] : []), { id, name }]
+  const r = emptyReport(kind); r.meta.title = name; all[docKeyOf(baseKey, id)] = r
+  try { localStorage.setItem(keyOf(kind), JSON.stringify(all)); return id } catch { return null }
+}
+export function removeDoc(baseKey, kind, id) {
+  if (id === 'main') return false
+  const all = loadAll(kind); const k = idxKey(baseKey)
+  all[k] = (Array.isArray(all[k]) ? all[k] : []).filter((d) => d.id !== id); delete all[docKeyOf(baseKey, id)]
+  try { localStorage.setItem(keyOf(kind), JSON.stringify(all)); return true } catch { return false }
+}
 export const newSection = (no, title, html = '') => ({ id: uid(), no, title, html })
 export function standardSections(kind = 'report') { return (STANDARD_TOCS[kind] || STANDARD_TOCS.report).map((t, i) => newSection(i + 1, t, '')) }
 
