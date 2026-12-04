@@ -1,0 +1,86 @@
+// src/lib/riskReport.js
+// 제품별 위험관리 보고서(ISO 14971) — 목차별 본문(표·그림 포함) 저장, 전체 붙여넣기 자동 분리, 변경 이력(계정·일시·사유) 기록.
+// 저장: localStorage 'qualytree.risk_reports' = { [productKey]: { meta, sections, history } } (qualytree.* 키는 서버와 자동 동기화)
+import { auth } from './auth'
+
+const KEY = 'qualytree.risk_reports'
+const uid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+
+// 표준 목차 — 위험관리 보고서(ISO 14971) 12개 장
+export const STANDARD_TOC = [
+  '개요', '목적 및 적용범위', '용어의 정의', '적용규격 및 관련문서', '일반적 제품 설명', '검증계획',
+  '위험분석', '위험산정결과', '위험통제', '전체 잔여위험에 대한 허용가능평가', '위험관리 보고', '생산 및 생산후 정보',
+]
+
+const emptyReport = () => ({ meta: { docNo: '', title: '위험관리 보고서', rev: '0', effectiveDate: '' }, sections: [], history: [] })
+
+function loadAll() { try { const v = JSON.parse(localStorage.getItem(KEY) || '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} } }
+export function loadReport(productKey) {
+  const r = loadAll()[productKey || 'main']
+  return r ? { ...emptyReport(), ...r, meta: { ...emptyReport().meta, ...(r.meta || {}) } } : emptyReport()
+}
+export function saveReport(productKey, report) {
+  const all = loadAll(); all[productKey || 'main'] = report
+  try { localStorage.setItem(KEY, JSON.stringify(all)); return true } catch { return false }
+}
+export const newSection = (no, title, html = '') => ({ id: uid(), no, title, html })
+export function standardSections() { return STANDARD_TOC.map((t, i) => newSection(i + 1, t, '')) }
+
+export function actor() {
+  try { const u = auth.current(); return { name: (u && u.name) || '', email: (u && u.email) || '' } } catch { return { name: '', email: '' } }
+}
+// 변경 전 내용 보관용 — 그림은 용량 때문에 표시만 남긴다
+export const stripImages = (html) => String(html || '').replace(/<img[^>]*>/gi, '[그림]')
+
+/** 이력 한 건 추가 후 저장. entry: { action, note, rev, titles, before } */
+export function commit(productKey, report, entry) {
+  const h = { id: uid(), at: new Date().toISOString(), by: actor(), ...entry }
+  const next = { ...report, history: [...(report.history || []), h].slice(-80) }
+  const ok = saveReport(productKey, next)
+  return { ok, report: next }
+}
+
+const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim()
+const HEAD_RE = /^(\d{1,2})\s*\.\s+(?!\d)(\S.{0,60})$/
+const WRAP = new Set(['DIV', 'SECTION', 'ARTICLE', 'MAIN', 'FONT', 'BODY'])
+
+/**
+ * 붙여넣은 보고서 전체(HTML)를 최상위 번호 제목("1. 개요", "2. 목적…")으로 나눠 목차별 섹션으로 만든다.
+ * - 번호는 1부터 순서대로 이어질 때만 제목으로 인정(본문 속 번호 목록 오인 방지)
+ * - 표·그림·서식은 그대로 유지. 제목 앞의 표지·목차 내용은 '표지·목차' 섹션(0)으로 보관
+ */
+export function splitReportHtml(html) {
+  const doc = new DOMParser().parseFromString('<body>' + (html || '') + '</body>', 'text/html')
+  const blocks = []
+  const flat = (node) => {
+    Array.from(node.childNodes).forEach((ch) => {
+      if (ch.nodeType === 3) { if (norm(ch.textContent)) { const p = doc.createElement('p'); p.textContent = ch.textContent; blocks.push(p) } return }
+      if (ch.nodeType !== 1) return
+      if (WRAP.has(ch.tagName) && !Array.from(ch.childNodes).some((c) => c.nodeType === 3 && norm(c.textContent)) && ch.querySelector('p,table,div,h1,h2,h3,h4,h5,h6,img,ul,ol')) flat(ch)
+      else blocks.push(ch)
+    })
+  }
+  flat(doc.body)
+  const cover = { no: 0, title: '표지·목차', parts: [] }
+  let sections = []
+  let cur = cover
+  let last = 0
+  blocks.forEach((el) => {
+    let m = null
+    if (!['TABLE', 'UL', 'OL', 'IMG'].includes(el.tagName)) m = HEAD_RE.exec(norm(el.textContent))
+    if (m && Number(m[1]) === last + 1) {
+      last = Number(m[1]); cur = { no: last, title: norm(m[2]), parts: [] }; sections.push(cur)
+    } else if (m && Number(m[1]) === 1 && last > 1 && sections.slice(0, -1).every((s) => !s.parts.length)) {
+      // 번호 목록으로 붙여넣은 목차(내용 없음) 뒤에 본문 1번이 다시 시작 → 목차 항목은 버리고,
+      // 목차 바로 뒤에 붙은 개정이력·결재 표 등은 표지 내용으로 옮긴다
+      cover.parts.push(...sections[sections.length - 1].parts)
+      sections = []; last = 1; cur = { no: 1, title: norm(m[2]), parts: [] }; sections.push(cur)
+    } else {
+      cur.parts.push(el.outerHTML)
+    }
+  })
+  const out = sections.map((s) => ({ no: s.no, title: s.title, html: s.parts.join('') }))
+  const coverHtml = cover.parts.join('')
+  if (coverHtml.replace(/<[^>]*>/g, '').trim() || /<img|<table/i.test(coverHtml)) out.unshift({ no: 0, title: cover.title, html: coverHtml })
+  return out
+}
