@@ -22,12 +22,12 @@ function loadMammoth() {
   })
 }
 // 큰 그림은 저장 용량을 위해 줄인다
-async function shrinkImages(html) {
+async function shrinkImages(html, { minLen = 40000, maxW = 900, q = 0.68 } = {}) {
   const doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html')
   for (const img of Array.from(doc.querySelectorAll('img'))) {
     const src = img.getAttribute('src') || ''
-    if (!/^data:image\//.test(src) || src.length < 150000 || /gif|svg/.test(src.slice(0, 20))) continue
-    try { const blob = await (await fetch(src)).blob(); img.setAttribute('src', await imageFileToDataUrl(new File([blob], 'x.png', { type: blob.type }), 1100, 0.8)) } catch { /* 원본 유지 */ }
+    if (!/^data:image\//.test(src) || src.length < minLen || /gif|svg/.test(src.slice(0, 20))) continue
+    try { const blob = await (await fetch(src)).blob(); const out = await imageFileToDataUrl(new File([blob], 'x.png', { type: blob.type }), maxW, q); if (out.length < src.length) img.setAttribute('src', out) } catch { /* 원본 유지 */ }
   }
   return doc.body.innerHTML
 }
@@ -119,6 +119,21 @@ export default function RiskReportPanel({ productKey: baseKey, productLabel, kin
     setParsed(secs.length ? secs : [{ no: 1, title: '붙여넣은 내용', html: shrunk }])
     setBusy('')
   }
+  const kb = (n) => Math.round(n / 1024).toLocaleString() + 'KB'
+  const docBytes = sections.reduce((m, x) => m + (x.html || '').length, 0)
+  const slimAll = async () => {
+    if (!sections.length) return
+    if (!window.confirm(`이 문서의 그림을 줄여 저장 용량을 낮춥니다. (현재 약 ${kb(docBytes)})\n그림 화질이 약간 낮아질 수 있으며, 변경 이력에 기록됩니다. 진행할까요?`)) return
+    setBusy('그림 용량 줄이는 중…')
+    try {
+      const next = []
+      for (const x of sections) next.push({ ...x, html: await shrinkImages(x.html || '', { minLen: 20000, maxW: 800, q: 0.62 }) })
+      const after = next.reduce((m, x) => m + (x.html || '').length, 0)
+      if (after >= docBytes) { alert('줄일 수 있는 그림이 없습니다.'); setBusy(''); return }
+      persist({ ...report, sections: next }, { action: 'edit', note: `그림 용량 줄이기 (${kb(docBytes)} → ${kb(after)})`, rev: report.meta.rev, titles: [] })
+    } catch (err) { alert(err.message || '그림을 줄이지 못했습니다.') }
+    setBusy('')
+  }
   const onFile = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = ''
     if (!f) return
@@ -185,6 +200,8 @@ export default function RiskReportPanel({ productKey: baseKey, productLabel, kin
           {tab('edit', '목차별 작성·수정')}{tab('full', '전체 보기')}{tab('history', `수정 이력 (${report.history.length})`)}
           <span className="flex-1" />
           <button onClick={() => { setImportOpen((v) => !v); setParsed(null) }} className="btn-primary text-[12.5px]">📋 {docName} 전체 붙여넣기·불러오기</button>
+          <button onClick={slimAll} className="btn-ghost text-[12.5px]" disabled={!!busy}>🗜 그림 용량 줄이기</button>
+          <span className="text-[11.5px]" style={{ color: docBytes > 1500000 ? 'var(--rust)' : 'var(--ink-faint)' }}>문서 용량 {kb(docBytes)}{docBytes > 1500000 ? ' — 큽니다. "그림 용량 줄이기"를 눌러 주세요' : ''}</span>
           <button onClick={print} className="btn-ghost text-[12px]">인쇄/PDF</button>
         </div>
       </div>

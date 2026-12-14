@@ -293,11 +293,11 @@ export async function pdfFileToHtml(file, opts = {}) {
   const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise
   const renderPage = async (page) => {
     const base = page.getViewport({ scale: 1 })
-    const vp = page.getViewport({ scale: Math.min(2, 1000 / base.width) })
+    const vp = page.getViewport({ scale: Math.min(2, 800 / base.width) })
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height)
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height)
     await page.render({ canvasContext: ctx, viewport: vp }).promise
-    return c.toDataURL('image/jpeg', 0.72)
+    return c.toDataURL('image/jpeg', 0.62)
   }
   return pdfDocToHtml(pdf, { ...opts, renderPage, OPS: lib.OPS })
 }
