@@ -3,9 +3,9 @@
 // 저장: localStorage 'qualytree.risk_reports' = { [productKey]: { meta, sections, history } } (qualytree.* 키는 서버와 자동 동기화)
 import { auth } from './auth'
 
-const KEYS = { report: 'qualytree.risk_reports', plan: 'qualytree.risk_plans', valplan: 'qualytree.validation_plans', valreport: 'qualytree.validation_reports' }
+const KEYS = { report: 'qualytree.risk_reports', plan: 'qualytree.risk_plans', valplan: 'qualytree.validation_plans', valreport: 'qualytree.validation_reports', dmr: 'qualytree.dmr_docs' }
 const keyOf = (kind) => KEYS[kind] || KEYS.report
-export const KIND_LABEL = { report: '위험관리 보고서', plan: '위험관리 계획서', valplan: '밸리데이션 계획서', valreport: '밸리데이션 보고서' }
+export const KIND_LABEL = { report: '위험관리 보고서', plan: '위험관리 계획서', valplan: '밸리데이션 계획서', valreport: '밸리데이션 보고서', dmr: 'DMR(의료기기 파일)' }
 const uid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 
 // 표준 목차 — 보고서(12개 장) / 계획서(ISO 14971 §4.4 위험관리 계획 항목 기준 초안)
@@ -20,6 +20,8 @@ export const STANDARD_TOCS = {
   valreport: ['목적', '적용범위', '관련 문서', '밸리데이션 개요 (대상·기간)', '설비 설치 적격성 (IQ)', '운전 적격성 (OQ)',
     '성능 적격성 (PQ)', '시험 결과 및 데이터', '이탈 사항 및 조치', '결론 및 판정', '첨부 (시험·검증 성적서)', '재밸리데이션 계획'],
 }
+STANDARD_TOCS.dmr = ['일반사항 및 제품 개요', '제품 사양 및 성능', '도면 및 자재명세(BOM)', '제조공정 및 작업표준', '공정관리 및 검사·시험 기준',
+  '포장 사양', '표시 및 라벨링', '설치·서비스·유지보수', '위험관리 참조', '밸리데이션 참조', '적용 규격 및 법규', '변경관리 및 개정이력']
 export const STANDARD_TOC = STANDARD_TOCS.report
 
 const emptyReport = (kind) => ({ meta: { docNo: '', title: KIND_LABEL[kind] || KIND_LABEL.report, rev: '0', effectiveDate: '' }, sections: [], history: [] })

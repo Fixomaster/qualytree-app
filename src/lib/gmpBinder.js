@@ -121,6 +121,8 @@ export function buildBinderParts(productKey) {
   const vp = reportDocHtml(key, 'valplan'), vr = reportDocHtml(key, 'valreport')
   add('valplan', '5. 밸리데이션', `밸리데이션 계획서 ${vp.count}건`, vp.count, vp.html)
   add('valreport', '5. 밸리데이션', `밸리데이션 보고서 ${vr.count}건`, vr.count, vr.html)
+  const dm = reportDocHtml(key, 'dmr')
+  parts.push({ id: 'dmrdoc', group: '3. 공정·작업표준', title: `DMR(의료기기 파일) 문서 ${dm.count}건`, count: dm.count, html: dm.html })
   const certs = listCerts(key)
   add('certs', '5. 밸리데이션', `성적서 목록 ${certs.length}건`, certs.length,
     table(['성적서', '번호', '발급·시험 기관', '일자', '대상', '결과', '첨부 파일'], certs.map((c) => [esc(c.title), esc(c.no), esc(c.org), esc(c.date), esc(c.target), esc(c.result), esc((c.files || []).map((f) => f.name).join(', '))])) +
