@@ -79,9 +79,20 @@ export function buildBinderParts(productKey) {
   const add = (id, group, title, count, html) => parts.push({ id, group, title, count, html: html || '' })
 
   // 1. 회사·조직
-  add('company', '1. 회사·조직', '회사 기본정보', co.name ? 1 : 0,
-    kv([['회사명', co.name], ['대표자', co.ceo], ['사업자등록번호', co.bizNumber], ['제조업 허가번호', co.licenseNo], ['주소', co.address], ['제조소 주소', co.site], ['전화', co.phone], ['이메일', co.email], ['품질책임자', co.qmRep], ['종업원 수', co.employeeCount]]))
-  const org = (() => { try { return loadOrgChartImage() } catch { return '' } })()
+  // 회사 기본정보 — 화면 "기본정보"(qualytree.company_master)가 최신 원본. 온보딩 값은 비어 있을 때만 보완한다.
+  const cm = (() => { try { return JSON.parse(localStorage.getItem('qualytree.company_master') || '{}') || {} } catch { return {} } })()
+  const pick = (a, b) => (a != null && String(a).trim() !== '' ? a : b)
+  const cmPairs = [
+    ['회사명(상호)', pick(cm.companyName, co.name)], ['영문 회사명', cm.companyNameEn], ['법인 유형', cm.companyType], ['설립일', cm.foundedDate],
+    ['대표자', pick(cm.ceoName, co.ceo)], ['사업자등록번호', pick(cm.bizNumber, co.bizNumber)],
+    ['본사 주소', pick(cm.address, co.address)], ['영문 주소', cm.addressEn], ['제조소 주소', co.site],
+    ['대표 전화', pick(cm.phone, co.phone)], ['팩스', cm.fax], ['대표 이메일', pick(cm.email, co.email)], ['홈페이지', cm.website],
+    ['의료기기 제조업 허가번호', pick(cm.mdLicenseNumber, co.licenseNo)], ['허가일', cm.mdLicenseDate],
+    ['GMP 인증번호', cm.gmpCertNumber], ['GMP 인증 만료일', cm.gmpExpiry], ['ISO 13485 인증번호', cm.iso13485Number], ['ISO 13485 만료일', cm.iso13485Expiry], ['인증기관', cm.certBody],
+    ['품질관리자(품질책임자)', pick(cm.qmgr, co.qmRep)], ['품질관리자 연락처', cm.qmgrPhone], ['인허가 담당자', cm.raManager], ['제품 범위(품목류)', cm.productScope], ['전체 임직원 수', pick(cm.employeeCount, co.employeeCount)],
+  ]
+  add('company', '1. 회사·조직', '회사 기본정보', pick(cm.companyName, co.name) ? 1 : 0, kv(cmPairs))
+  const org = (() => { try { const o = loadOrgChartImage(); return (o && o.dataUrl) || '' } catch { return '' } })()
   add('org', '1. 회사·조직', '조직도', org ? 1 : 0, org ? `<img src="${org}" style="max-width:100%"/>` : '')
 
   // 2. 제품
@@ -155,7 +166,7 @@ export function buildBinderParts(productKey) {
     parts.push({ id, group: '8. 운영 기록(심사 증빙)', title: `${title} ${g.count}건`, count: g.count, html: g.html })
   })
 
-  return { company: co, product, parts }
+  return { company: { ...co, name: pick(cm.companyName, co.name) }, product, parts }
 }
 
 /** 선택한 파트들로 인쇄용 전체 HTML(표지·목차·본문)을 만든다. */
