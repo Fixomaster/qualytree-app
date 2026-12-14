@@ -101,6 +101,7 @@ try { SterileControlHub = React.lazy(() => import(/* @vite-ignore */ './pages/st
 // ── CEO 추가 허브 ────────────────────────────────────────────────────
 let SalesHub, PurchaseHub, ManufacturingHub, EquipmentHub, DevHub, ManagementReviewHub, TrainingHub
 let KgmpHub, ForeignManufacturerHub, Iso13485Hub, GmpApplicationHub, GmpSelfInspectionHub, OemFullHub, OemPartialHub, PrintExportHub, CompanyMasterHub, BackupDRHub
+let GmpBinderHub
 let CompanyHub, LogisticsHub, NoticeHub, ResourcePlanHub, QmsOverviewHub, RecordMasterHub
 try { SalesHub = React.lazy(() => import(/* @vite-ignore */ './pages/sales/SalesHub')) } catch {}
 try { PurchaseHub = React.lazy(() => import(/* @vite-ignore */ './pages/purchase/PurchaseHub')) } catch {}
@@ -115,6 +116,7 @@ try { KgmpHub = React.lazy(() => import(/* @vite-ignore */ './pages/kgmp/KgmpHub
 try { GmpSelfInspectionHub = React.lazy(() => import(/* @vite-ignore */ './pages/kgmp/GmpSelfInspectionHub')) } catch {}
 try { OemFullHub = React.lazy(() => import(/* @vite-ignore */ './pages/oem/OemFullHub')) } catch {}
     try { OemPartialHub = React.lazy(() => import(/* @vite-ignore */ './pages/oem/OemPartialHub')) } catch {}
+    try { GmpBinderHub = React.lazy(() => import(/* @vite-ignore */ './pages/binder/GmpBinderHub')) } catch {}
     try { PrintExportHub = React.lazy(() => import(/* @vite-ignore */ './pages/PrintExportHub')) } catch {}
     try { CompanyMasterHub = React.lazy(() => import(/* @vite-ignore */ './pages/CompanyMasterHub')) } catch {}
     try { BackupDRHub = React.lazy(() => import(/* @vite-ignore */ './pages/BackupDRHub')) } catch {}
@@ -412,6 +414,7 @@ return (
 
           <Route path="/oem-full" element={<ProtectedRoute><LazyRoute Component={OemFullHub} /></ProtectedRoute>} />
               <Route path="/oem-partial" element={<ProtectedRoute><LazyRoute Component={OemPartialHub} /></ProtectedRoute>} />
+              <Route path="/gmp-binder" element={<ProtectedRoute><LazyRoute Component={GmpBinderHub} /></ProtectedRoute>} />
               <Route path="/print-export" element={<ProtectedRoute><LazyRoute Component={PrintExportHub} /></ProtectedRoute>} />
               <Route path="/company-master" element={<ProtectedRoute><LazyRoute Component={CompanyMasterHub} /></ProtectedRoute>} />
 <Route path="/backup-dr" element={<ProtectedRoute><LazyRoute Component={BackupDRHub} /></ProtectedRoute>} />

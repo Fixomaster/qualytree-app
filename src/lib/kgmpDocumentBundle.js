@@ -22,7 +22,7 @@ function readDocState() {
 function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
-function norm(r) {
+export function norm(r) {
   const st = r && r.status
   return (st === 'review' || st === 'pending' || st === 'effective' || st === 'obsolete') ? st : 'draft'
 }
@@ -54,7 +54,7 @@ function checklistSectionHtml(section) {
   )
 }
 
-function fullTextDocHtml(title, r) {
+export function fullTextDocHtml(title, r) {
   const rev = (r && r.rev) || 0
   const st = norm(r)
   const stLabel = st === 'effective' ? ('발효 Rev.' + rev) : st === 'pending' ? '승인 대기' : st === 'review' ? '검토 중' : ('작성 중 Rev.' + rev)
