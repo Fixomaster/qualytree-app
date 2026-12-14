@@ -24,6 +24,8 @@ import { onboarding } from '../../lib/onboardingState'
 import { fileStore } from '../../lib/fileStore'
 import OrgChartDiagram from '../../components/OrgChartDiagram'
 import { saveOrgChartImage, loadOrgChartImage } from '../../lib/orgChartImage'
+import { syncMasterToOnboarding } from '../../lib/companySync'
+import OnboardingCompanyCleanup from '../../components/OnboardingCompanyCleanup'
 import { printQmAppointmentLetter } from '../../lib/pdfPrint'
 
 export default function CompanyHub() {
@@ -245,6 +247,7 @@ function ProfileTab({ company, members, onAction, refresh }) {
     }
     setError(null)
     localStorage.setItem(LS_KEY, JSON.stringify(form))
+    try { syncMasterToOnboarding({ clearOrphans: false }) } catch { /* ignore */ }
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
     if (onAction) onAction('기업정보가 저장되었습니다.')
@@ -260,6 +263,7 @@ function ProfileTab({ company, members, onAction, refresh }) {
 
   return (
     <div style={{ padding: '4px 0 48px' }}>
+      <OnboardingCompanyCleanup />
       {/* 기본 정보 */}
       <SectionHdr title="기본 정보" icon={Building2} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>

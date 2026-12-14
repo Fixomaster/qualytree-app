@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import AppLayout from '../components/AppLayout'
 import { auth } from '../lib/auth'
+import { syncMasterToOnboarding } from '../lib/companySync'
+import OnboardingCompanyCleanup from '../components/OnboardingCompanyCleanup'
 import { Building2, Save, RotateCcw, CheckCircle, AlertCircle, Printer } from 'lucide-react'
 
 const ACCENT = '#0F766E'
@@ -82,6 +84,7 @@ export default function CompanyMasterHub() {
 
   function handleSave() {
     save(form)
+    try { syncMasterToOnboarding({ clearOrphans: false }) } catch { /* ignore */ }
     localStorage.setItem(LS_KEY + '_ts', Date.now().toString())
     setSaved(true)
     setLastSaved(new Date().toLocaleString('ko-KR'))
@@ -135,6 +138,7 @@ export default function CompanyMasterHub() {
   return (
     <AppLayout user={user} title="회사 마스터">
       <div style={{ padding: '28px 32px', fontFamily: 'inherit', maxWidth: 860 }}>
+    <OnboardingCompanyCleanup />
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <Building2 size={24} color={ACCENT} />
