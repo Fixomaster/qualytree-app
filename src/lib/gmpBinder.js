@@ -10,7 +10,10 @@ import { loadReport, listDocs, docKeyOf, KIND_LABEL } from './riskReport'
 import { listCerts } from './validationCerts'
 import { loadOrgChartImage } from './orgChartImage'
 import { sanitizeHtml, isHtml, RICH_CSS } from './richText'
-import { fullTextDocHtml, norm } from './kgmpDocumentBundle'
+import { loadProcedures, resolveTokens, isFilled } from './qualityProcedureState'
+import { supabase } from './supabase'
+import { auth } from './auth'
+import { getActiveCompanyId } from './cloudSync'
 
 const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const nl = (t) => esc(t).replace(/\n/g, '<br>')
@@ -91,13 +94,15 @@ export function buildBinderParts(productKey) {
     table(['성적서', '번호', '발급·시험 기관', '일자', '대상', '결과', '첨부 파일'], certs.map((c) => [esc(c.title), esc(c.no), esc(c.org), esc(c.date), esc(c.target), esc(c.result), esc((c.files || []).map((f) => f.name).join(', '))])) +
     (certs.length ? '<div style="font-size:9pt;color:#666">※ 성적서 원본 파일은 시스템에서 별도로 열어 출력합니다.</div>' : ''))
 
-  // 6. 품질시스템 (발효 문서)
-  const chapters = (Array.isArray(ob.manual && ob.manual.chapters) ? ob.manual.chapters : []).filter((c) => c.included !== false)
-    .map((c) => ({ c, r: docsState['M-' + c.id] })).filter(({ r }) => r && norm(r) === 'effective' && r.content)
-  add('manual', '6. 품질시스템 문서(발효)', `품질매뉴얼 ${chapters.length}장`, chapters.length, chapters.map(({ c, r }) => fullTextDocHtml((c.c ? c.c + '. ' : '') + c.name, r)).join(''))
-  const procedures = (Array.isArray(ob.procedures) ? ob.procedures : []).filter((p) => p.applicable !== false)
-    .map((p) => ({ p, r: docsState['P-' + p.id] })).filter(({ r }) => r && norm(r) === 'effective' && r.content)
-  add('procedures', '6. 품질시스템 문서(발효)', `절차서 ${procedures.length}건`, procedures.length, procedures.map(({ p, r }) => fullTextDocHtml(p.name, r)).join(''))
+  // 6. 품질시스템 문서 — 품질매뉴얼은 서버에서 불러온다(loadManualPart), 품질절차서·작업표준서는 이 브라우저(동기화) 데이터
+  add('manual', '6. 품질시스템 문서', '품질매뉴얼', 0, '')
+  const procs2 = (() => { try { return loadProcedures() } catch { return [] } })().filter((pr) => (pr.items || []).some((it) => isFilled(it.content)))
+  add('procedures', '6. 품질시스템 문서', `품질절차서 ${procs2.length}건`, procs2.length,
+    procs2.map((pr) => `<div class="doc"><h3 style="font-size:12.5pt;margin:16px 0 4px;border-bottom:1px solid #999">${esc(pr.title)}</h3>${(pr.items || []).filter((it) => isFilled(it.content) || it.topic).map((it) => `<div style="margin:6px 0"><div style="font-weight:700;font-size:10.5pt">${esc(it.no)} ${esc(it.topic)}</div><div class="rich">${sanitizeHtml(resolveTokens(it.content || ''))}</div></div>`).join('')}</div>`).join(''))
+  const sopMenu = (() => { try { const l = JSON.parse(localStorage.getItem('qualytree.sop') || '[]'); return Array.isArray(l) ? l : [] } catch { return [] } })().filter((r) => !r.processLink && (r.title || r.body))
+  const ST = { draft: '초안', review: '검토중', approved: '승인', obsolete: '폐기' }
+  add('sopmenu', '6. 품질시스템 문서', `작업표준서(SOP) 메뉴 문서 ${sopMenu.length}건 (공정 연동 SOP 제외)`, sopMenu.length,
+    sopMenu.map((r) => `<div class="doc"><h3 style="font-size:12pt;margin:14px 0 3px">${esc(r.docNumber || r.no || '')} ${esc(r.title || '')} <span style="font-weight:400;font-size:9.5pt;color:#666">(${esc(ST[r.status] || r.status || '')}${r.version ? ' · Rev.' + esc(r.version) : ''})</span></h3><div class="rich">${isHtml(r.body) ? sanitizeHtml(r.body) : nl(r.body || '')}</div></div>`).join(''))
 
   return { company: co, product, parts }
 }
@@ -122,4 +127,19 @@ export function printBinder(model, selectedIds) {
   if (!w) { window.alert('팝업이 차단되었습니다. 팝업을 허용한 뒤 다시 시도하세요.'); return }
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>GMP 통합 문서집 - ${esc(model.product.name || '')}</title><style>${css}body{padding:0}</style></head><body>${html}<script>window.onload=function(){setTimeout(function(){window.print()},600)}<\/script></body></html>`)
   w.document.close()
+}
+
+const natKey = (k) => String(k).split('.').map((x) => x.padStart(3, '0')).join('.')
+/** 품질매뉴얼(서버 company_data 'quality_manual_content') 불러오기 → { count, html } */
+export async function loadManualPart() {
+  let cid = getActiveCompanyId()
+  if (!cid) { try { const u = auth.current(); cid = (u && u.company && u.company.id) || null } catch { /* */ } }
+  if (!cid) return { count: 0, html: '', error: '회사 계정으로 로그인해야 품질매뉴얼을 불러올 수 있습니다.' }
+  const { data, error } = await supabase.from('company_data').select('data_key, payload').eq('company_id', cid).eq('data_type', 'quality_manual_content')
+  if (error) return { count: 0, html: '', error: error.message }
+  const rows = (data || []).filter((r) => r.payload && r.payload.content && String(r.payload.content).replace(/<[^>]*>/g, '').trim()).sort((a, b) => natKey(a.data_key).localeCompare(natKey(b.data_key)))
+  return {
+    count: rows.length,
+    html: rows.map((r) => `<div style="margin:10px 0"><h4 style="font-size:11.5pt;margin:8px 0 3px;border-bottom:1px solid #ccc">${esc(r.payload.section_title || r.data_key)}</h4><div class="rich">${isHtml(r.payload.content) ? sanitizeHtml(r.payload.content) : nl(r.payload.content)}</div></div>`).join(''),
+  }
 }

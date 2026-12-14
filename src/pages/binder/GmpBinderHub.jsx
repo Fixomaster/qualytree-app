@@ -2,17 +2,23 @@ import React, { useState, useMemo, useEffect } from 'react'
 import { Printer, Eye, CheckCircle, Circle } from 'lucide-react'
 import AppLayout from '../../components/AppLayout'
 import { onboarding, productKeyOf } from '../../lib/onboardingState'
-import { buildBinderParts, buildBinderHtml, printBinder } from '../../lib/gmpBinder'
+import { buildBinderParts, buildBinderHtml, printBinder, loadManualPart } from '../../lib/gmpBinder'
 
 export default function GmpBinderHub() {
   const ob = onboarding.load()
   const products = ob.products || []
   const [pk, setPk] = useState(() => (products[0] ? productKeyOf(products[0]) : 'main'))
   const [tick, setTick] = useState(0)
-  const model = useMemo(() => buildBinderParts(pk), [pk, tick]) // eslint-disable-line
+  const [manual, setManual] = useState(null)
+  useEffect(() => { let on = true; setManual(null); loadManualPart().then((m) => { if (on) setManual(m) }).catch((e) => { if (on) setManual({ count: 0, html: '', error: String(e.message || e) }) }); return () => { on = false } }, [tick])
+  const model = useMemo(() => {
+    const m = buildBinderParts(pk)
+    if (manual) m.parts = m.parts.map((p) => (p.id === 'manual' ? { ...p, title: `품질매뉴얼 ${manual.count}개 섹션`, count: manual.count, html: manual.html } : p))
+    return m
+  }, [pk, tick, manual]) // eslint-disable-line
   const [sel, setSel] = useState(null)
   const [showPreview, setShowPreview] = useState(false)
-  useEffect(() => { setSel(model.parts.filter((p) => p.count > 0).map((p) => p.id)) }, [pk, tick]) // eslint-disable-line
+  useEffect(() => { setSel(model.parts.filter((p) => p.count > 0).map((p) => p.id)) }, [pk, tick, manual]) // eslint-disable-line
   const ids = sel || []
   const toggle = (id) => setSel((s) => (s || []).includes(id) ? s.filter((x) => x !== id) : [...(s || []), id])
   const groups = []
@@ -40,6 +46,7 @@ export default function GmpBinderHub() {
               <button className="btn-primary text-[12.5px]" onClick={() => printBinder(model, ids)}><Printer size={14} className="inline mr-1" />인쇄 / PDF 저장</button>
             </div>
           </div>
+          {manual && manual.error && <div className="text-[11.5px] mt-2" style={{ color: '#b91c1c' }}>품질매뉴얼을 불러오지 못했습니다: {manual.error}</div>}
           <div className="text-[11.5px] mt-2" style={{ color: 'var(--ink-faint)' }}>인쇄 창에서 "대상: PDF로 저장"을 선택하면 표지·목차가 포함된 한 권의 PDF가 됩니다. 비어 있는 항목은 자동으로 제외됩니다.</div>
         </div>
 
