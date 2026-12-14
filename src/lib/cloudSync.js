@@ -30,8 +30,8 @@ import { supabase } from './supabase'
 
 const TABLE = 'company_data'
 const DATA_TYPE = 'localStorage_sync'
-const DEBOUNCE_MS = 800
-const RETRY_DELAYS_MS = [2000, 5000, 15000, 30000, 60000]
+const DEBOUNCE_MS = 500
+const RETRY_DELAYS_MS = [1500, 4000, 10000, 20000, 40000]
 const PULL_TIMEOUT_MS = 20000
 const FLUSH_TIMEOUT_MS = 6000
 
@@ -88,6 +88,11 @@ const versionCache = new Map()    // key -> 마지막으로 확인한 원격 ver
 const lastSyncedRaw = new Map()   // key -> 서버와 일치하는 것으로 확인된 raw 문자열(동일 값 재전송 생략)
 const overlay = new Map()         // key -> 용량 초과로 localStorage에 못 넣은 raw 값
 const superseded = new Map()      // key -> Set(서버에서 이미 다른 값으로 바뀐 예전 raw들)
+
+const lastErrors = new Map()      // key -> { msg, kb, at } — 서버 저장 실패 사유(화면 안내용)
+function noteError(key, e, raw) { lastErrors.set(key, { msg: String((e && (e.message || e.details)) || e || '알 수 없는 오류'), code: e && e.code, kb: Math.round(((raw || rawGet(key) || '').length) / 1024), at: Date.now() }) }
+export function getSyncErrors() { return Array.from(lastErrors, ([key, v]) => ({ key, ...v })) }
+export function retrySyncNow() { return flushPending() }
 
 function setSynced(key, raw) {
   const prev = lastSyncedRaw.get(key)
@@ -234,7 +239,7 @@ async function pushKeyOnce(companyId, key) {
         return true
       }
       if (insErr.code !== '23505') {
-        console.warn('[cloudSync] push 실패:', key, insErr.message, insErr.code, insErr.details, insErr.hint)
+        console.warn('[cloudSync] push 실패:', key, insErr.message, insErr.code, insErr.details, insErr.hint); noteError(key, insErr, raw)
         return false
       }
       // 이미 원격에 행이 있음 — 버전 확인 후 CAS 경로로
@@ -254,7 +259,7 @@ async function pushKeyOnce(companyId, key) {
       .select('version')
 
     if (error) {
-      console.warn('[cloudSync] push 실패:', key, error.message, error.code, error.details, error.hint)
+      console.warn('[cloudSync] push 실패:', key, error.message, error.code, error.details, error.hint); noteError(key, error, raw)
       return false
     }
     if (!updated || updated.length === 0) {
@@ -272,7 +277,7 @@ async function pushKeyOnce(companyId, key) {
     console.info('[cloudSync] push 성공:', key)
     return true
   } catch (e) {
-    console.warn('[cloudSync] push 예외:', key, String(e?.message || e))
+    console.warn('[cloudSync] push 예외:', key, String(e?.message || e)); noteError(key, e, raw)
     return false
   }
 }
@@ -287,6 +292,7 @@ function pushKey(key) {
     let r = await pushKeyOnce(companyId, key)
     if (r === 'conflict') r = await pushKeyOnce(companyId, key)
     if (r === true) {
+      lastErrors.delete(key)
       retryCounts.delete(key)
       const t = retryTimers.get(key); if (t) { clearTimeout(t); retryTimers.delete(key) }
     } else {
@@ -404,7 +410,7 @@ function patchStorage() {
   }
   patched = true
 
-  window.addEventListener('beforeunload', () => { flushPending() })
+  window.addEventListener('beforeunload', (e) => { flushPending(); if (lastErrors.size) { e.preventDefault(); e.returnValue = '' } }) // 서버에 못 올린 내용이 있으면 닫기 전에 경고
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushPending()
     else if (document.visibilityState === 'visible' && initializedFor) pullRemote({ refresh: true })

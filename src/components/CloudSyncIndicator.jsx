@@ -4,12 +4,16 @@
 // 자동으로 사라진다. 실패해도 화면을 막지 않으므로 에러 표시도 조용히(자동 사라짐).
 import React, { useEffect, useState, useRef } from 'react'
 import { Loader2, CheckCircle2, AlertTriangle } from 'lucide-react'
-import { getSyncStatus, subscribeSyncStatus } from '../lib/cloudSync'
+import { getSyncStatus, subscribeSyncStatus, getSyncErrors, retrySyncNow } from '../lib/cloudSync'
 
 export default function CloudSyncIndicator() {
   const [status, setStatus] = useState(() => getSyncStatus())
   const [visible, setVisible] = useState(false)
   const hideTimer = useRef(null)
+  const [errs, setErrs] = useState([])
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (status !== 'error') { setErrs([]); setOpen(false); return }
+    const read = () => setErrs(getSyncErrors()); read(); const t = setInterval(read, 2000); return () => clearInterval(t) }, [status])
 
   useEffect(() => {
     const unsub = subscribeSyncStatus((s) => {
@@ -56,6 +60,14 @@ export default function CloudSyncIndicator() {
     >
       <Icon size={14} style={cfg.spin ? { animation: 'qt-spin 1s linear infinite' } : undefined} />
       <span>{cfg.text}</span>
+      {status === 'error' && <button onClick={() => retrySyncNow()} style={{ border: '1px solid currentColor', borderRadius: 999, padding: '1px 9px', fontSize: 11.5, background: '#fff', color: 'inherit', cursor: 'pointer' }}>지금 다시 저장</button>}
+      {status === 'error' && errs.length > 0 && <button onClick={() => setOpen((v) => !v)} style={{ border: 0, background: 'transparent', color: 'inherit', textDecoration: 'underline', fontSize: 11.5, cursor: 'pointer' }}>{open ? '닫기' : '원인 보기'}</button>}
+      {open && (
+        <div style={{ position: 'absolute', right: 0, bottom: 'calc(100% + 8px)', width: 360, maxHeight: 240, overflow: 'auto', background: '#fff', color: '#333', border: '1px solid #FECACA', borderRadius: 12, padding: 10, fontWeight: 400, fontSize: 11.5, boxShadow: '0 6px 20px rgba(0,0,0,.12)' }}>
+          <div style={{ fontWeight: 700, marginBottom: 6, color: '#B91C1C' }}>서버에 올라가지 않은 항목 {errs.length}개</div>
+          {errs.map((e) => (<div key={e.key} style={{ marginBottom: 6, wordBreak: 'break-all' }}><b>{e.key.replace(/^qualytree\./, '')}</b> · {e.kb.toLocaleString()}KB<br />{e.msg}{e.kb > 2000 ? ' — 용량이 큽니다(그림 용량 줄이기를 사용하세요)' : ''}</div>))}
+        </div>
+      )}
       <style>{'@keyframes qt-spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }'}</style>
     </div>
   )
