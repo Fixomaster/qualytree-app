@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react'
 import { Printer, Eye, CheckCircle, Circle } from 'lucide-react'
 import AppLayout from '../../components/AppLayout'
 import { onboarding, productKeyOf } from '../../lib/onboardingState'
-import { buildBinderParts, buildBinderHtml, printBinder, loadManualPart } from '../../lib/gmpBinder'
+import { buildBinderParts, buildBinderHtml, printBinder, loadManualPart, loadSelfInspectionPart } from '../../lib/gmpBinder'
 
 export default function GmpBinderHub() {
   const ob = onboarding.load()
@@ -11,14 +11,17 @@ export default function GmpBinderHub() {
   const [tick, setTick] = useState(0)
   const [manual, setManual] = useState(null)
   useEffect(() => { let on = true; setManual(null); loadManualPart().then((m) => { if (on) setManual(m) }).catch((e) => { if (on) setManual({ count: 0, html: '', error: String(e.message || e) }) }); return () => { on = false } }, [tick])
+  const [selfIns, setSelfIns] = useState(null)
+  useEffect(() => { let on = true; loadSelfInspectionPart().then((x) => { if (on) setSelfIns(x) }).catch(() => {}); return () => { on = false } }, [tick])
   const model = useMemo(() => {
     const m = buildBinderParts(pk)
+    if (selfIns) { const i = m.parts.findIndex((p) => p.id === 'kgmp_importer'); m.parts.splice(i < 0 ? m.parts.length : i, 0, selfIns) }
     if (manual) m.parts = m.parts.map((p) => (p.id === 'manual' ? { ...p, title: `품질매뉴얼 ${manual.count}개 섹션`, count: manual.count, html: manual.html } : p))
     return m
-  }, [pk, tick, manual]) // eslint-disable-line
+  }, [pk, tick, manual, selfIns]) // eslint-disable-line
   const [sel, setSel] = useState(null)
   const [showPreview, setShowPreview] = useState(false)
-  useEffect(() => { setSel(model.parts.filter((p) => p.count > 0).map((p) => p.id)) }, [pk, tick, manual]) // eslint-disable-line
+  useEffect(() => { setSel(model.parts.filter((p) => p.count > 0 && !p.defaultOff).map((p) => p.id)) }, [pk, tick, manual, selfIns]) // eslint-disable-line
   const ids = sel || []
   const toggle = (id) => setSel((s) => (s || []).includes(id) ? s.filter((x) => x !== id) : [...(s || []), id])
   const groups = []
@@ -53,7 +56,7 @@ export default function GmpBinderHub() {
         <div className="grid gap-4" style={{ gridTemplateColumns: showPreview ? '300px 1fr' : '1fr' }}>
           <div className="card-base p-4">
             <div className="flex gap-2 mb-2">
-              <button className="btn-ghost text-[11.5px]" onClick={() => setSel(model.parts.filter((p) => p.count > 0).map((p) => p.id))}>작성된 것 모두 선택</button>
+              <button className="btn-ghost text-[11.5px]" onClick={() => setSel(model.parts.filter((p) => p.count > 0 && !p.defaultOff).map((p) => p.id))}>작성된 것 모두 선택</button>
               <button className="btn-ghost text-[11.5px]" onClick={() => setSel([])}>선택 해제</button>
             </div>
             {groups.map((g) => (

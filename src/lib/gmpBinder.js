@@ -13,6 +13,7 @@ import { sanitizeHtml, isHtml, RICH_CSS } from './richText'
 import { loadProcedures, resolveTokens, isFilled } from './qualityProcedureState'
 import { supabase } from './supabase'
 import { auth } from './auth'
+import { buildKgmpSections } from './kgmpProgress'
 import { getActiveCompanyId } from './cloudSync'
 
 const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -41,6 +42,26 @@ function reportDocHtml(baseKey, kind) {
       r.sections.map((s) => `<div style="margin:10px 0"><h4 style="font-size:11pt;margin:8px 0 3px;border-bottom:1px solid #ccc">${s.no ? esc(s.no) + '. ' : ''}${esc(s.title)}</h4><div class="rich">${sanitizeHtml(s.html || '') || '<i style="color:#999">(내용 없음)</i>'}</div></div>`).join('') +
       (hist.length ? `<div style="margin-top:10px;font-size:9pt;color:#555"><b>변경 이력(최근 ${hist.length}건)</b>${table(['일시', '작성 계정', '내용'], hist.map((h) => [esc((h.at || '').slice(0, 16).replace('T', ' ')), esc((h.by && (h.by.name || h.by.email)) || '-'), esc(h.note || h.action || '')]), ['22%', '22%', '56%'])}</div>` : '') +
       '</div>')
+  })
+  return { count, html: out.join('') }
+}
+
+const KO = { name: '이름', title: '제목', date: '일자', status: '상태', result: '결과', type: '구분', category: '분류', no: '번호', code: '코드', owner: '담당', assignee: '담당', dueDate: '기한', createdAt: '등록일', cause: '원인', action: '조치', description: '내용', supplier: '공급업체', item: '품목', lot: 'LOT', qty: '수량', location: '위치', nextDate: '다음 일자', lastDate: '최근 일자', grade: '등급', score: '점수', scope: '범위', inspector: '점검자', auditor: '심사자', trainer: '강사', topic: '주제' }
+// 구조를 모르는 기록도 표로 보여준다: 배열(또는 배열을 가진 객체)에서 흔한 글자·숫자 필드를 골라 열로 쓴다
+function genericRecords(v) {
+  const arrays = []
+  if (Array.isArray(v)) arrays.push(['', v])
+  else if (v && typeof v === 'object') Object.keys(v).forEach((k) => { if (Array.isArray(v[k]) && v[k].length && typeof v[k][0] === 'object') arrays.push([k, v[k]]) })
+  let count = 0; const out = []
+  arrays.forEach(([label, arr]) => {
+    const rows = arr.filter((r) => r && typeof r === 'object')
+    if (!rows.length) return
+    count += rows.length
+    const freq = {}
+    rows.forEach((r) => Object.keys(r).forEach((k) => { const x = r[k]; if (/(^id$|Id$|^_|image|file|html|body|content)/i.test(k)) return; if ((typeof x === 'string' && x.length <= 90 && x.trim()) || typeof x === 'number') freq[k] = (freq[k] || 0) + 1 }))
+    const cols = Object.keys(freq).sort((a, b) => freq[b] - freq[a]).slice(0, 7)
+    if (!cols.length) return
+    out.push((label ? `<h4 style="font-size:10.5pt;margin:8px 0 2px;color:#444">${esc(label)}</h4>` : '') + table(cols.map((c) => KO[c] || c), rows.slice(0, 300).map((r) => cols.map((c) => esc(r[c] == null ? '' : r[c])))) + (rows.length > 300 ? `<div style="font-size:9pt;color:#777">… 외 ${rows.length - 300}건</div>` : ''))
   })
   return { count, html: out.join('') }
 }
@@ -104,6 +125,36 @@ export function buildBinderParts(productKey) {
   add('sopmenu', '6. 품질시스템 문서', `작업표준서(SOP) 메뉴 문서 ${sopMenu.length}건 (공정 연동 SOP 제외)`, sopMenu.length,
     sopMenu.map((r) => `<div class="doc"><h3 style="font-size:12pt;margin:14px 0 3px">${esc(r.docNumber || r.no || '')} ${esc(r.title || '')} <span style="font-weight:400;font-size:9.5pt;color:#666">(${esc(ST[r.status] || r.status || '')}${r.version ? ' · Rev.' + esc(r.version) : ''})</span></h3><div class="rich">${isHtml(r.body) ? sanitizeHtml(r.body) : nl(r.body || '')}</div></div>`).join(''))
 
+  // 7. GMP 심사 준비 현황 (필수 문서·절차서·기록의 구비 여부)
+  const KST = { done: '완료', partial: '부분', missing: '미비' }
+  const KCOL = { done: '#15803d', partial: '#b45309', missing: '#b91c1c' }
+  const readiness = (profile, label, off) => {
+    let secs = []
+    try { secs = buildKgmpSections({ autoHeal: false, profile }) } catch { secs = [] }
+    const items = secs.reduce((m, x) => m + x.items.length, 0)
+    const done = secs.reduce((m, x) => m + x.items.filter((i) => i.status === 'done').length, 0)
+    const html = secs.map((sec) => `<h4 style="font-size:11pt;margin:10px 0 3px">${esc(sec.title)}</h4>` + table(['항목', '상태', '세부내용'], sec.items.map((i) => [esc(i.label), `<b style="color:${KCOL[i.status] || '#555'}">${KST[i.status] || esc(i.status)}</b>`, esc(i.detail || '')]), ['38%', '10%', '52%'])).join('')
+    parts.push({ id: 'kgmp_' + profile, group: '7. GMP 심사 준비', title: `${label} 필수 문서·기록 구비 현황 (${done}/${items} 완료)`, count: items, html, defaultOff: off })
+  }
+  readiness('manufacturer', '제조 KGMP', false)
+  readiness('importer', '수입 GMP', true)
+
+  // 8. 운영 기록(심사 시 제시하는 증빙) — 입력된 것만 표로 모은다
+  const jr = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null') } catch { return null } }
+  const RECORDS = [
+    ['rec_cal', '교정 장비·교정 기록', 'qualytree.calibration'], ['rec_equip', '설비·장비 대장', 'qualytree.equipment'],
+    ['rec_supplier', '공급업체 평가·관리', 'qualytree.suppliers'], ['rec_iqc', '수입검사 기록', 'qms_pur_iqc'],
+    ['rec_inspect', '검사 수행 기록', 'qualytree.inspectionExecutions'], ['rec_ncr', '부적합품(NCR) 기록', 'qualytree.ncrs'],
+    ['rec_capa', '시정·예방조치(CAPA)', 'qualytree.capas'], ['rec_change', '변경관리 기록', 'qualytree.changeRecords'],
+    ['rec_train', '교육훈련 계획·기록', 'qualytree.training'], ['rec_audit', '내부심사 기록', 'qualytree.internalAudits'],
+    ['rec_review', '경영검토 기록', 'qualytree.managementReview'], ['rec_dist', '출고·제품추적성 기록', 'qualytree.distributions'],
+    ['rec_docs', '문서관리 대장', 'qualytree.doc_register'],
+  ]
+  RECORDS.forEach(([id, title, k]) => {
+    const g = genericRecords(jr(k))
+    parts.push({ id, group: '8. 운영 기록(심사 증빙)', title: `${title} ${g.count}건`, count: g.count, html: g.html })
+  })
+
   return { company: co, product, parts }
 }
 
@@ -142,4 +193,19 @@ export async function loadManualPart() {
     count: rows.length,
     html: rows.map((r) => `<div style="margin:10px 0"><h4 style="font-size:11.5pt;margin:8px 0 3px;border-bottom:1px solid #ccc">${esc(r.payload.section_title || r.data_key)}</h4><div class="rich">${isHtml(r.payload.content) ? sanitizeHtml(r.payload.content) : nl(r.payload.content)}</div></div>`).join(''),
   }
+}
+
+/** GMP 자가점검(공식 심사기준표) 결과 — 항목별 등급·메모 */
+export async function loadSelfInspectionPart() {
+  const { SELF_INSPECTION_SECTIONS: SECS, SELF_INSPECTION_KEY: K } = await import('../pages/kgmp/GmpSelfInspectionHub')
+  let d = {}; try { d = JSON.parse(localStorage.getItem(K) || '{}') || {} } catch { /* */ }
+  const grades = d.grades || {}, notes = d.notes || {}
+  const LAB = { A: '적절함', B: '보완필요', C: '부적절함', D: '해당없음' }
+  const COL = { A: '#15803d', B: '#b45309', C: '#b91c1c', D: '#6b7280' }
+  const all = SECS.flatMap((x) => x.items)
+  const graded = all.filter((i) => grades[i.id]).length
+  const cnt = (g) => all.filter((i) => grades[i.id] === g).length
+  const html = `<div style="font-size:10pt;margin-bottom:6px">전체 ${all.length}항목 중 평가 ${graded}항목 · 적절 ${cnt('A')} · 보완필요 ${cnt('B')} · 부적절 ${cnt('C')} · 해당없음 ${cnt('D')} · 미평가 ${all.length - graded}</div>` +
+    SECS.map((sec) => `<h4 style="font-size:11pt;margin:10px 0 3px">${esc(sec.clause)}. ${esc(sec.label)}</h4>` + table(['번호', '심사 항목', '평가', '메모'], sec.items.map((i) => [esc(i.id), esc(i.label), grades[i.id] ? `<b style="color:${COL[grades[i.id]]}">${grades[i.id]} ${LAB[grades[i.id]]}</b>` : '<span style="color:#999">미평가</span>', esc(notes[i.id] || '')]), ['9%', '53%', '16%', '22%'])).join('')
+  return { id: 'selfinspect', group: '7. GMP 심사 준비', title: `GMP 자가점검 결과 (평가 ${graded}/${all.length}항목)`, count: graded, html }
 }

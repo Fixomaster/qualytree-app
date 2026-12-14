@@ -346,7 +346,9 @@ const SECTIONS = [
   },
 ]
 
-const GRADE = {
+export const SELF_INSPECTION_KEY = LS_KEY
+export { SECTIONS as SELF_INSPECTION_SECTIONS }
+export const GRADE = {
   A: { label: 'A  적절함',   short: 'A', bg: 'bg-green-100',  text: 'text-green-800',  border: 'border-green-400',  dot: 'bg-green-500'  },
   B: { label: 'B  보완필요', short: 'B', bg: 'bg-yellow-100', text: 'text-yellow-800', border: 'border-yellow-400', dot: 'bg-yellow-500' },
   C: { label: 'C  부적절함', short: 'C', bg: 'bg-red-100',    text: 'text-red-800',    border: 'border-red-400',    dot: 'bg-red-500'    },
