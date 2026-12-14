@@ -29,7 +29,7 @@ export default function ValidationCertsPanel({ productKey, productLabel }) {
     setBusy('저장 중…')
     try {
       const metas = []
-      for (const f of files) metas.push(await putFile(f))
+      for (const f of files) metas.push(await putFile(f, setBusy))
       const me = actor(); const now = new Date().toISOString()
       if (editId) {
         persist(list.map((c) => (c.id === editId ? { ...c, ...form, files: [...(c.files || []), ...metas], log: [...(c.log || []), { at: now, by: me, action: metas.length ? `수정·파일 ${metas.length}건 추가` : '수정' }] } : c)))
@@ -89,7 +89,7 @@ export default function ValidationCertsPanel({ productKey, productLabel }) {
             <div className="md:col-span-2"><div style={lab}>비고</div><input className={inp} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></div>
           </div>
           <div className="mt-3">
-            <div style={lab}>성적서 파일 (PDF·사진·Word·Excel 등, 파일당 {Math.round(MAX_FILE_BYTES / 1048576)}MB 이하 · 여러 개 선택 가능)</div>
+            <div style={lab}>성적서 파일 (PDF·사진·Word·Excel 등, 큰 PDF·사진은 자동으로 용량을 줄여 저장(PDF는 글자 선택 불가) · 여러 개 선택 가능)</div>
             <input type="file" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))} className="text-[12px]" />
             {files.length > 0 && <div className="text-[11.5px] mt-1" style={{ color: 'var(--ink-mute)' }}>{files.map((f) => `${f.name} (${size(f.size)})`).join(' · ')}</div>}
           </div>
