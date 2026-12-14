@@ -53,7 +53,6 @@ import { STORAGE_CONDITIONS, STERILITY, PACKAGING_TYPES } from '../../lib/preser
 import { INSP_TYPES } from '../../lib/inspectionStandardConstants'
 import CustomerReqHub from '../customer-req/CustomerReqHub'
 import DesignHistoryHub from '../dhf/DesignHistoryHub'
-import DeviceFileHub from '../device-file/DeviceFileHub'
 import RiskReportPanel from '../risk/RiskReportPanel'
 import ValidationCertsPanel from '../validation/ValidationCertsPanel'
 import ProductionControlHub from '../production-control/ProductionControlHub'
@@ -140,7 +139,6 @@ export default function ProductsHub() {
   const [detailTab, setDetailTab] = useState(searchParams.get('detailTab') || 'info') // info | models | design
   const [riskSub, setRiskSub] = useState('plan') // plan | report
   const [valSub, setValSub] = useState('valplan') // valplan | valreport | certs
-  const [dmrSub, setDmrSub] = useState('dmrdoc') // dmrdoc | dmritems
   const openProduct = (p, tabName) => {
     setSelId(p.id || 'main')
     setDetailTab(tabName || 'info')
@@ -281,16 +279,7 @@ export default function ProductsHub() {
                         <DesignHistoryHub key={'dhf-' + productKeyOf(product)} embedded productKey={productKeyOf(product)} productLabel={product.name} />
                       )}
                       {detailTab === 'dmr' && (
-                        <div>
-                          <div className="flex gap-2 mb-3">
-                            {[['dmrdoc', 'DMR 문서 (붙여넣기·불러오기)'], ['dmritems', 'DMR 항목 입력']].map(([id, label]) => (
-                              <button key={id} onClick={() => setDmrSub(id)} className="px-3 py-1.5 rounded-lg text-[12.5px]" style={{ background: dmrSub === id ? 'var(--moss)' : 'var(--bg-soft)', color: dmrSub === id ? '#fff' : 'var(--ink-mute)', fontWeight: 600 }}>{label}</button>
-                            ))}
-                          </div>
-                          {dmrSub === 'dmrdoc'
-                            ? <RiskReportPanel key={'dmrdoc-' + productKeyOf(product)} kind="dmr" productKey={productKeyOf(product)} productLabel={product.name} />
-                            : <DeviceFileHub key={'dmr-' + productKeyOf(product)} embedded productKey={productKeyOf(product)} productLabel={product.name} />}
-                        </div>
+                        <RiskReportPanel key={'dmrdoc-' + productKeyOf(product)} kind="dmr" productKey={productKeyOf(product)} productLabel={product.name} />
                       )}
                       {detailTab === 'risk' && (
                         <div>
