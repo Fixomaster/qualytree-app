@@ -423,18 +423,6 @@ fontWeight: isActive ? 600 : 500,
 <StepBadge step={stepOf('/gmp-self-inspection')} /><span>GMP 자가점검</span><NowBadge step={stepOf('/gmp-self-inspection')} />
 </NavLink>
 <NavLink
-to="/print-export"
-className="flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] mb-0.5 transition"
-style={({ isActive }) => ({
-color: isActive ? 'var(--moss)' : 'var(--ink)',
-background: isActive ? 'var(--leaf-soft)' : 'transparent',
-fontWeight: isActive ? 600 : 500,
-})}
->
-<Printer size={16} strokeWidth={1.7} />
-<span>문서 출력</span>
-</NavLink>
-<NavLink
 to="/gmp-binder"
 className="flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] mb-0.5 transition"
 style={({ isActive }) => ({

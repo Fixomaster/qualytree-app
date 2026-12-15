@@ -156,7 +156,11 @@ export default function RiskReportPanel({ productKey: baseKey, productLabel, kin
       }
       else { alert('.hwp, .hwpx, .docx, .pdf, .html 파일만 불러올 수 있습니다.'); setBusy(''); return }
       setImportHtml(sanitizeHtml(html)); setParsed(null)
-    } catch (err) { alert(err.message || '파일을 읽지 못했습니다.') }
+    } catch (err) {
+      const m = String((err && err.message) || '')
+      console.error('[파일 불러오기 실패]', f.name, err)
+      alert(/failed to fetch|networkerror|load failed/i.test(m) ? `"${f.name}" 파일을 읽는 중 오류가 났습니다(${m}). 파일이 손상되었거나 외부 모듈을 불러오지 못한 경우입니다. 다시 시도해도 같으면 .docx 또는 PDF로 저장해 올리거나, 내용을 복사해 아래 입력칸에 붙여넣어 주세요.` : (m || '파일을 읽지 못했습니다.'))
+    }
     setBusy('')
   }
   const applyImport = () => {

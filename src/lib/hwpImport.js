@@ -6,11 +6,73 @@
 
 const esc = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-async function inflateRaw(u8) {
-  const ds = new DecompressionStream('deflate-raw')
-  const w = ds.writable.getWriter(); w.write(u8); w.close()
-  return new Uint8Array(await new Response(ds.readable).arrayBuffer())
+// 순수 JS inflate(raw deflate) — 브라우저 DecompressionStream은 오류 시 "Failed to fetch"처럼 불명확한 메시지를 내고
+// 끝부분 여분 데이터에도 민감하므로, 직접 구현한 것을 기본으로 쓴다.
+const LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+const LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+const DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+const DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+const CLORD = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+function mkTree(lens) {
+  const count = new Uint16Array(16), offs = new Uint16Array(16), sym = new Uint16Array(lens.length)
+  lens.forEach((l) => count[l]++); count[0] = 0
+  for (let i = 1; i < 16; i++) offs[i] = offs[i - 1] + count[i - 1]
+  lens.forEach((l, i) => { if (l) sym[offs[l]++] = i })
+  return { count, sym }
 }
+let FIXED = null
+export function inflateRawSync(src) {
+  let pos = 0, bitbuf = 0, bitcnt = 0
+  let out = new Uint8Array(Math.max(1024, src.length * 4)), o = 0
+  const need = (n) => { if (o + n > out.length) { const b = new Uint8Array(Math.max(out.length * 2, o + n)); b.set(out.subarray(0, o)); out = b } }
+  const bits = (n) => { while (bitcnt < n) { if (pos >= src.length) throw new Error('압축 데이터가 끝났습니다.'); bitbuf |= src[pos++] << bitcnt; bitcnt += 8 } const v = bitbuf & ((1 << n) - 1); bitbuf >>>= n; bitcnt -= n; return v }
+  const decode = (t) => { let code = 0, first = 0, index = 0; for (let len = 1; len < 16; len++) { code |= bits(1); const c = t.count[len]; if (code - c < first) return t.sym[index + (code - first)]; index += c; first += c; first <<= 1; code <<= 1 } throw new Error('압축 데이터가 손상되었습니다.') }
+  const codes = (lt, dt) => {
+    for (;;) {
+      const s = decode(lt)
+      if (s < 256) { need(1); out[o++] = s } else if (s === 256) return
+      else {
+        const si = s - 257; if (si >= 29) throw new Error('압축 데이터가 손상되었습니다.')
+        const len = LBASE[si] + bits(LEXT[si]); const ds = decode(dt); if (ds >= 30) throw new Error('압축 데이터가 손상되었습니다.')
+        const dist = DBASE[ds] + bits(DEXT[ds]); if (dist > o) throw new Error('압축 데이터가 손상되었습니다.')
+        need(len); for (let i = 0; i < len; i++) { out[o] = out[o - dist]; o++ }
+      }
+    }
+  }
+  let last = 0
+  while (!last) {
+    last = bits(1); const type = bits(2)
+    if (type === 0) {
+      bitbuf = 0; bitcnt = 0
+      const len = src[pos] | (src[pos + 1] << 8); pos += 4
+      need(len); out.set(src.subarray(pos, pos + len), o); o += len; pos += len
+    } else if (type === 1) {
+      if (!FIXED) { const l = new Array(288).fill(8); for (let i = 144; i < 256; i++) l[i] = 9; for (let i = 256; i < 280; i++) l[i] = 7; FIXED = [mkTree(l), mkTree(new Array(30).fill(5))] }
+      codes(FIXED[0], FIXED[1])
+    } else if (type === 2) {
+      const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4
+      const cl = new Array(19).fill(0); for (let i = 0; i < hclen; i++) cl[CLORD[i]] = bits(3)
+      const ct = mkTree(cl); const lens = []
+      while (lens.length < hlit + hdist) {
+        const s = decode(ct)
+        if (s < 16) lens.push(s)
+        else { let prev = 0, rep; if (s === 16) { prev = lens[lens.length - 1]; rep = 3 + bits(2) } else if (s === 17) rep = 3 + bits(3); else rep = 11 + bits(7); for (let i = 0; i < rep; i++) lens.push(prev) }
+      }
+      codes(mkTree(lens.slice(0, hlit)), mkTree(lens.slice(hlit)))
+    } else throw new Error('압축 데이터가 손상되었습니다.')
+  }
+  return out.subarray(0, o)
+}
+async function inflateRaw(u8) {
+  try { return inflateRawSync(u8) } catch (e) {
+    if (typeof DecompressionStream === 'undefined') throw e
+    try {
+      const ds = new DecompressionStream('deflate-raw'); const w = ds.writable.getWriter(); w.write(u8).catch(() => {}); w.close().catch(() => {})
+      return new Uint8Array(await new Response(ds.readable).arrayBuffer())
+    } catch { throw new Error('한글 파일의 압축을 풀지 못했습니다. 파일이 손상되었거나 지원하지 않는 형식입니다.') }
+  }
+}
+
 const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s) }
 const sniffImage = (u8) => {
   if (u8[0] === 0xff && u8[1] === 0xd8) return 'image/jpeg'
@@ -297,6 +359,5 @@ async function hwpxToHtml(buf) {
 export async function hwpFileToHtml(file, opts = {}) {
   const buf = new Uint8Array(await file.arrayBuffer())
   if (buf[0] === 0x50 && buf[1] === 0x4b) return hwpxToHtml(buf)
-  if (typeof DecompressionStream === 'undefined') throw new Error('이 브라우저는 한글 파일 읽기를 지원하지 않습니다. 최신 Chrome/Edge를 사용해 주세요.')
   return hwp5ToHtml(buf, opts)
 }

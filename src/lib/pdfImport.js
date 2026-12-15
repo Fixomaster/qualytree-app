@@ -290,7 +290,7 @@ export async function pdfDocToHtml(pdf, opts = {}) {
 
 export async function pdfFileToHtml(file, opts = {}) {
   const lib = await loadPdfJs()
-  const pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise
+  const pdf = await lib.getDocument({ data: await file.arrayBuffer(), cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/', cMapPacked: true, standardFontDataUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/' }).promise
   const renderPage = async (page) => {
     const base = page.getViewport({ scale: 1 })
     const vp = page.getViewport({ scale: Math.min(2, 800 / base.width) })
