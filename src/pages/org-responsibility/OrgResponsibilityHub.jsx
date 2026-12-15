@@ -13,6 +13,7 @@ import HubBanner from '../../components/HubBanner'
 import AIDraftButton from '../../components/AIDraftButton'
 import { auth } from '../../lib/auth'
 import { loadOrgDepts } from '../../lib/orgDepts'
+import DeptRoleDocEditor from '../../components/DeptRoleDocEditor'
 import { supabase } from '../../lib/supabase'
 
 let _sbCidOrg = null
@@ -668,6 +669,7 @@ function RoleForm({ form, setForm, onSave, onCancel, isEdit, roles, memberNames 
           <ShieldCheck size={14} /> §5.5.2 경영대리인 (Management Representative) 지정
         </label>
       </div>
+      <DeptRoleDocEditor deptName={form.dept} canEdit={true} />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
         <FieldArea label="주요 책임" value={form.responsibilities} onChange={v => F('responsibilities', v)} rows={3}
           placeholder="- QMS 수립·유지·개선 책임&#10;- 내부감사 조율&#10;..." />

@@ -692,6 +692,15 @@ function RoleDocForm({ dept, departments = [], canEdit, onAction, refresh }) {
           </button>
         )}
       </div>
+      {(() => {
+        let roles = []; try { roles = (JSON.parse(localStorage.getItem('qualytree.org_roles') || '[]') || []).filter((r) => r.dept === dept.name) } catch { /* */ }
+        return (
+          <div className="text-[11.5px] rounded-lg p-2" style={{ background: 'var(--bg-soft)', color: 'var(--ink-mute)' }}>
+            교육·인력 › 조직·책임과 <b>같은 데이터</b>입니다. 그 화면의 역할 등록 안 “부서 직무기술서·권한책임서”에서 고쳐도 여기에 반영됩니다.
+            {roles.length > 0 && <div style={{ marginTop: 4 }}>이 부서에 등록된 역할: {roles.map((r) => `${r.name || '(이름없음)'}${r.title ? '(' + r.title + ')' : ''}`).join(', ')} — <a href="/org-responsibility" style={{ color: 'var(--moss)', textDecoration: 'underline' }}>조직·책임에서 보기</a></div>}
+          </div>
+        )
+      })()}
       <TextAreaField label="직무기술서" value={jobDescription} onChange={setJobDescription} minHeight={120} placeholder="담당 업무·필요 자격·보고체계 등을 기술하세요." />
       <TextAreaField label="권한 및 책임서" value={authorityResponsibility} onChange={setAuthorityResponsibility} minHeight={120} placeholder="의사결정 권한 범위·품질 관련 책임 사항을 기술하세요. (ISO 13485 §5.5.1)" />
       {aiMeta && (
