@@ -163,6 +163,27 @@ export function buildBinderParts(productKey) {
     ['rec_review', '경영검토 기록', 'qualytree.managementReview'], ['rec_dist', '출고·제품추적성 기록', 'qualytree.distributions'],
     ['rec_docs', '문서관리 대장', 'qualytree.doc_register'],
   ]
+  // 인적자원(역량) 현황 — 직무별 요구 역량 · 직원별 보유 역량 평가
+  {
+    const roles = (() => { const l = jr('qualytree.comp_roles'); return Array.isArray(l) ? l : [] })()
+    const emps = (() => { const l = jr('qualytree.comp_employees'); return Array.isArray(l) ? l : [] })()
+    const LV = { 0: '미평가', 1: '기초', 2: '실무', 3: '숙련', 4: '전문' }
+    const roleOf = (e) => roles.find((r) => r.title && r.title === e.jobTitle)
+    const summary = emps.map((e) => {
+      const r = roleOf(e), req = (r && r.competencies) || [], have = e.competencies || []
+      const met = req.filter((q) => { const h = have.find((x) => x.name === q.name); return h && Number(h.actualLevel) >= Number(q.requiredLevel) }).length
+      const last = have.map((h) => h.evaluatedAt || '').sort().pop() || ''
+      return [esc(e.name), esc(e.dept), esc(e.jobTitle), esc(e.hireDate), req.length ? `${met}/${req.length}` : '-', String(have.length), esc(last)]
+    })
+    const detail = emps.filter((e) => (e.competencies || []).length).map((e) => `<h4 style="font-size:10.5pt;margin:8px 0 2px">${esc(e.name)} (${esc(e.jobTitle || e.dept || '')})</h4>` +
+      table(['역량', '수준', '평가일', '평가자', '효과성', '비고'], e.competencies.map((c) => [esc(c.name), esc(LV[c.actualLevel] || c.actualLevel), esc(c.evaluatedAt), esc(c.evaluatedBy), esc(c.effectiveness), esc(c.notes)]))).join('')
+    const roleTbl = roles.map((r) => `<h4 style="font-size:10.5pt;margin:8px 0 2px">${esc(r.title)} <span style="font-weight:400;color:#666">(${esc(r.dept)})</span></h4>` +
+      table(['요구 역량', '분류', '요구 수준'], (r.competencies || []).map((c) => [esc(c.name), esc(c.category), esc(LV[c.requiredLevel] || c.requiredLevel)]))).join('')
+    const html = (summary.length ? `<h4 style="font-size:11pt;margin:6px 0 3px">직원 현황</h4>` + table(['성명', '부서', '직위', '입사일', '직무 요구역량 충족', '평가 항목 수', '최근 평가일'], summary) : '') +
+      (roleTbl ? `<h4 style="font-size:11pt;margin:12px 0 3px">직무별 요구 역량</h4>${roleTbl}` : '') +
+      (detail ? `<h4 style="font-size:11pt;margin:12px 0 3px">직원별 역량 평가</h4>${detail}` : '')
+    parts.push({ id: 'rec_hr', group: '8. 운영 기록(심사 증빙)', title: `인적자원(역량) 현황 — 직원 ${emps.length}명`, count: emps.length + roles.length, html })
+  }
   RECORDS.forEach(([id, title, k]) => {
     const g = genericRecords(jr(k))
     parts.push({ id, group: '8. 운영 기록(심사 증빙)', title: `${title} ${g.count}건`, count: g.count, html: g.html })
