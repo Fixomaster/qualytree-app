@@ -26,6 +26,7 @@ import OrgChartDiagram from '../../components/OrgChartDiagram'
 import { saveOrgChartImage, loadOrgChartImage } from '../../lib/orgChartImage'
 import { syncMasterToOnboarding } from '../../lib/companySync'
 import OnboardingCompanyCleanup from '../../components/OnboardingCompanyCleanup'
+import LicenseEvidence from '../../components/LicenseEvidence'
 import { printQmAppointmentLetter } from '../../lib/pdfPrint'
 
 export default function CompanyHub() {
@@ -298,6 +299,10 @@ function ProfileTab({ company, members, onAction, refresh }) {
         <Field label="ISO 13485 유효기간" type="date" value={form.iso13485Expiry || ''} onChange={v => set('iso13485Expiry', v)} />
         <Field label="인증기관" value={form.certBody || ''} onChange={v => set('certBody', v)} placeholder="BSI, DNV 등" className="col-span-2" />
       </div>
+      <LicenseEvidence files={form.licenseFiles} canEdit={canEdit} onChange={(lf) => {
+        set('licenseFiles', lf)
+        try { const cur = JSON.parse(localStorage.getItem(LS_KEY) || '{}'); localStorage.setItem(LS_KEY, JSON.stringify({ ...cur, licenseFiles: lf })) } catch { /* ignore */ }
+      }} />
 
       {/* 품질 담당 */}
       <SectionHdr title="품질 담당" icon={Users} />

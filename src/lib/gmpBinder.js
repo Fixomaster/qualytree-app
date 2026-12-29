@@ -89,6 +89,7 @@ export function buildBinderParts(productKey) {
     ['대표 전화', pick(cm.phone, co.phone)], ['팩스', cm.fax], ['대표 이메일', pick(cm.email, co.email)], ['홈페이지', cm.website],
     ['의료기기 제조업 허가번호', pick(cm.mdLicenseNumber, co.licenseNo)], ['허가일', cm.mdLicenseDate],
     ['GMP 인증번호', cm.gmpCertNumber], ['GMP 인증 만료일', cm.gmpExpiry], ['ISO 13485 인증번호', cm.iso13485Number], ['ISO 13485 만료일', cm.iso13485Expiry], ['인증기관', cm.certBody],
+    ['인허가 증빙 첨부', (() => { const lf = cm.licenseFiles || {}; const n = { md: '허가증', gmp: 'GMP', iso: 'ISO', etc: '기타' }; return Object.keys(n).filter((k) => (lf[k] || []).length).map((k) => n[k] + ': ' + lf[k].map((m) => m.name).join(', ')).join(' / ') })()],
     ['품질관리자(품질책임자)', pick(cm.qmgr, co.qmRep)], ['품질관리자 연락처', cm.qmgrPhone], ['인허가 담당자', cm.raManager], ['제품 범위(품목류)', cm.productScope], ['전체 임직원 수', pick(cm.employeeCount, co.employeeCount)],
   ]
   add('company', '1. 회사·조직', '회사 기본정보', pick(cm.companyName, co.name) ? 1 : 0, kv(cmPairs))
